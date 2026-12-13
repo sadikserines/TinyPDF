@@ -9,6 +9,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-555555?style=flat-square)
 ![Language](https://img.shields.io/badge/UI-TR%20%2F%20EN-e5322d?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)
 
 **TinyPDF LITE**, PDF ve Office belgelerini buluta yüklemeden doğrudan kendi bilgisayarınızda düzenlemenizi, birleştirmenizi ve organize etmenizi sağlayan hafif, ücretsiz ve yerel (Zero-Cloud) bir web aracıdır.
 
@@ -144,4 +145,4 @@ Bu projeyi geliştirirken özellikle karşılaşılan ve çözülen birkaç tekn
 
 ## 📜 Lisans
 
-Bu proje eğitim, portfolyo ve kişisel kullanım amaçlı geliştirilmiş olup **MIT Lisansı** ile paylaşılmaktadır.
+Bu proje eğitim, portfolyo ve kişisel kullanım amaçlı geliştirilmiş olup [MIT Lisansı](LICENSE) ile paylaşılmaktadır.
