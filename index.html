@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TinyPDF Lite — Hızlı, Güvenli ve Modern PDF Düzenleyici</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e5322d'/%3E%3Cpath d='M18 6H10a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V12z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolyline points='18 6 18 12 24 12' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='12' y1='19' x2='20' y2='19' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3Cline x1='12' y1='15' x2='16' y2='15' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Gizli dosya seçiciler -->
+  <input
+    type="file"
+    id="fileInput"
+    multiple
+    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.odt,.ods,.odp,.rtf"
+    hidden
+  />
+  <input type="file" id="overlayImageInput" accept=".png,.jpg,.jpeg,.webp,.svg" hidden />
+  <input type="file" id="watermarkImageInput" accept=".png,.jpg,.jpeg,.webp" hidden />
+
+  <!-- ================= ÜST GEZİNTİ ÇUBUĞU ================= -->
+  <header class="navbar">
+    <div class="navbar-left">
+      <a href="#" id="logoResetBtn" class="brand" data-i18n-title="brandTitle" title="TinyPDF LITE Ana Ekran">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="9" y1="15" x2="15" y2="15"></line>
+            <line x1="9" y1="11" x2="12" y2="11"></line>
+          </svg>
+        </div>
+        <span class="brand-name">Tiny<span>PDF</span></span>
+        <span class="brand-tag" lang="en">LITE</span>
+      </a>
+
+      <div class="filename-box hidden" id="filenameBox" data-i18n-title="filenameTitle" title="Çıktı dosya adını düzenleyin">
+        <input type="text" id="outputFilenameInput" value="tinypdf-belge" aria-label="Filename" spellcheck="false" />
+        <span class="filename-ext">.pdf</span>
+      </div>
+    </div>
+
+    <div class="navbar-right">
+      <!-- Dil Seçici (TR / EN) -->
+      <button type="button" class="lang-toggle-btn" id="langToggleBtn" lang="en" data-i18n-title="langTitle" title="Dili Değiştir (Türkçe / English)">
+        TR
+      </button>
+
+      <!-- Aydınlık / Karanlık Tema Değiştirici -->
+      <button type="button" class="icon-btn" id="themeToggleBtn" data-i18n-title="themeTitle" title="Temayı Değiştir (Aydınlık / Karanlık)">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+      </button>
+
+      <button type="button" class="btn-primary btn-sm hidden" id="downloadPdfBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        <span data-i18n="downloadPdf">PDF İndir</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ================= ANA İÇERİK ALANI ================= -->
+  <main class="main-container">
+    <!-- 1) AÇILIŞ / DROPZONE EKRANI -->
+    <section class="landing-view" id="landingView">
+      <div class="landing-content">
+        <div class="hero-pills">
+          <span class="privacy-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+            <span data-i18n="zeroCloudPill">%100 Zero-Cloud • Yerel Web Sürümü</span>
+          </span>
+          <span class="api-pill checking" id="landingApiPill">
+            <span class="status-dot"></span>
+            <span id="landingApiText">Kontrol ediliyor...</span>
+          </span>
+        </div>
+
+        <div class="hero-copy">
+          <h1><span class="hero-prefix" data-i18n="heroTitlePrefix">Büyük işler başaran</span> <span class="hero-accent" lang="en">TinyPDF LITE.</span></h1>
+          <p data-i18n="heroSubtitle">
+            PDF, resim, Word, Excel ve PowerPoint belgelerinizi düzenleyin; metin, çizim, şekil, karalama, resim ve filigran ekleyin.
+          </p>
+        </div>
+
+        <div class="dropzone" id="dropzone" tabindex="0" role="button">
+          <div class="dropzone-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          </div>
+          <h2 data-i18n="dropzoneHeading">Dosyalarınızı buraya sürükleyip bırakın</h2>
+          <p class="dropzone-sub" data-i18n="dropzoneSub">veya bilgisayarınızdan bir ya da birden fazla belge seçin</p>
+
+          <button type="button" class="btn-primary btn-lg" id="browseFilesBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <span data-i18n="browseFiles">Dosya Seç</span>
+          </button>
+
+          <div class="format-badges">
+            <span class="format-badge pdf">PDF</span>
+            <span class="format-badge word">DOC / DOCX</span>
+            <span class="format-badge excel">XLS / XLSX</span>
+            <span class="format-badge ppt">PPT / PPTX</span>
+            <span class="format-badge img">PNG / JPG / WEBP</span>
+          </div>
+        </div>
+
+        <div class="demo-row">
+          <span data-i18n="demoPrompt">Hemen denemek ister misiniz?</span>
+          <button type="button" class="text-link-btn" id="createSamplePdfBtn" data-i18n="demoBtn">
+            Örnek 4 sayfalık PDF oluştur →
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2) ÇALIŞMA ALANI -->
+    <section class="workspace-view hidden" id="workspaceView">
+      <!-- Ortak Alt Araç Çubuğu -->
+      <div class="viewer-subbar">
+        <!-- Sol: Belge / Izgara görünüm seçici -->
+        <div class="subbar-left">
+          <div class="view-switcher" role="group" aria-label="View mode">
+            <button type="button" class="view-btn active" id="normalModeBtn" data-mode="normal" data-i18n-title="modeNormalTitle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                <line x1="9" y1="3" x2="9" y2="21"></line>
+              </svg>
+              <span data-i18n="modeNormal">Belge</span>
+            </button>
+            <button type="button" class="view-btn" id="gridModeBtn" data-mode="grid" data-i18n-title="modeGridTitle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+              <span data-i18n="modeGrid">Izgara</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Orta: Belge Düzenleme Araçları veya Izgara Kontrolleri + "..." Diğer İşlemler Menüsü -->
+        <div class="subbar-center">
+          <div class="edit-tools-bar" id="normalEditToolsBar">
+            <button type="button" class="edit-tool-btn" id="toolAddTextBtn" data-edit-tool="text" data-i18n-title="toolTextTitle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+              <span data-i18n="toolText">Metin</span>
+            </button>
+
+            <div class="dropdown">
+              <button type="button" class="edit-tool-btn" id="toolDrawBtn" data-i18n-title="toolDrawTitle">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                <span id="toolDrawLabel" data-i18n="toolDraw">Çiz</span>
+                <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="dropdown-menu compact-menu hidden" id="drawMenuPanel">
+                <button type="button" class="dropdown-item compact" data-draw-mode="pencil">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>
+                  <span data-i18n="drawPencil">Kalem</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-draw-mode="highlighter">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 11-6 6v3h9l3-3"></path><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path></svg>
+                  <span data-i18n="drawHighlighter">Fosforlu Kalem</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-draw-mode="eraser">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path><path d="M22 21H7"></path></svg>
+                  <span data-i18n="drawEraser">Silgi</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="dropdown">
+              <button type="button" class="edit-tool-btn" id="toolShapeBtn" data-i18n-title="toolShapeTitle">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect></svg>
+                <span id="toolShapeLabel" data-i18n="toolShape">Şekil</span>
+                <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="dropdown-menu compact-menu hidden" id="shapeMenuPanel">
+                <button type="button" class="dropdown-item compact" data-shape-kind="rect">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1"></rect></svg>
+                  <span data-i18n="shapeRect">Dikdörtgen</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-shape-kind="circle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle></svg>
+                  <span data-i18n="shapeCircle">Daire / Elips</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-shape-kind="bubble">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                  <span data-i18n="shapeBubble">Konuşma Balonu</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-shape-kind="check">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  <span data-i18n="shapeCheck">Onay İşareti (✓)</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-shape-kind="cross">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  <span data-i18n="shapeCross">Çarpı (✕)</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-shape-kind="line">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"></line></svg>
+                  <span data-i18n="shapeLine">Çizgi</span>
+                </button>
+                <button type="button" class="dropdown-item compact" data-shape-kind="arrow">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="19" x2="19" y2="5"></line><polyline points="10 5 19 5 19 14"></polyline></svg>
+                  <span data-i18n="shapeArrow">Ok</span>
+                </button>
+              </div>
+            </div>
+
+            <button type="button" class="edit-tool-btn" id="toolRedactBtn" data-edit-tool="redact" data-i18n-title="toolRedactTitle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="10" height="4" fill="currentColor"></rect><line x1="16" y1="6" x2="21" y2="6"></line><rect x="3" y="10" width="18" height="4" fill="currentColor"></rect><line x1="3" y1="18" x2="10" y2="18"></line><rect x="13" y="16" width="8" height="4" fill="currentColor"></rect></svg>
+              <span data-i18n="toolRedact">Karala</span>
+            </button>
+
+            <button type="button" class="edit-tool-btn" id="toolImageBtn" data-i18n-title="toolImageTitle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+              <span data-i18n="toolImage">Resim</span>
+            </button>
+
+            <button type="button" class="edit-tool-btn" id="toolWatermarkBtn" data-i18n-title="toolWatermarkTitle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path></svg>
+              <span data-i18n="toolWatermark">Filigran</span>
+              <span class="wm-active-dot hidden" id="wmActiveDot"></span>
+            </button>
+          </div>
+
+          <div class="grid-subbar-controls hidden" id="gridSubbarControls">
+            <span class="grid-count-text" id="gridCountText">0 sayfa</span>
+            <button type="button" class="btn-secondary btn-sm" id="gridSelectAllBtn"><span data-i18n="selectAll">Tümünü Seç</span></button>
+            <div class="selection-bar hidden" id="selectionBar">
+              <span class="selection-count" id="selectionCountLabel">0 seçili</span>
+              <button type="button" class="btn-secondary btn-sm" id="batchRotateBtn" data-i18n="batchRotate">Döndür</button>
+              <button type="button" class="btn-primary btn-sm" id="batchExportBtn" data-i18n="batchExport">Seçilileri İndir</button>
+              <button type="button" class="btn-danger btn-sm" id="batchDeleteBtn" data-i18n="batchDelete">Sil</button>
+              <button type="button" class="icon-btn-sm" id="clearSelectionBtn" data-i18n-title="clearSelection">✕</button>
+            </div>
+          </div>
+
+          <!-- Diğer İşlemler ("..." Menüsü — Filigran'ın hemen sağında) -->
+          <div class="dropdown" id="moreMenuDropdown">
+            <button type="button" class="edit-tool-btn edit-tool-icon-only" id="moreMenuBtn" data-i18n-title="moreTitle" title="Diğer İşlemler" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="1.2"></circle><circle cx="19" cy="12" r="1.2"></circle><circle cx="5" cy="12" r="1.2"></circle></svg>
+            </button>
+
+            <div class="dropdown-menu align-right hidden" id="moreMenuPanel" role="menu">
+              <button type="button" class="dropdown-item compact" id="menuRotateAllBtn" role="menuitem">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
+                <span data-i18n="rotateAll">Tüm Sayfaları 90° Döndür</span>
+              </button>
+              <button type="button" class="dropdown-item compact" id="menuReverseOrderBtn" role="menuitem">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+                <span data-i18n="reverseOrder">Sayfa Sırasını Ters Çevir</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sağ: Geri Al / İleri Al + Ara -->
+        <div class="subbar-right">
+          <div class="subbar-history-group">
+            <button type="button" class="tool-btn history-btn" id="undoBtn" data-i18n-title="undoTitle" title="Geri Al (Ctrl+Z)" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
+            </button>
+            <button type="button" class="tool-btn history-btn" id="redoBtn" data-i18n-title="redoTitle" title="İleri Al (Ctrl+Y)" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"></path><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path></svg>
+            </button>
+          </div>
+          <div class="mini-sep" id="subbarRightSep"></div>
+          <button type="button" class="edit-tool-btn compact-search-btn" id="searchToggleBtn" data-i18n-title="searchBtnTitle">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <span data-i18n="searchBtn">Ara</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- A) BELGE (NORMAL) GÖVDESİ -->
+      <div class="normal-layout" id="normalLayout">
+        <div class="viewer-body">
+          <!-- Sol Küçük Resim Paneli ve Kenar Aç/Kapa Şeridi (Ctrl+1) -->
+          <div class="sidebar-shell" id="sidebarShell">
+            <aside class="sidebar" id="sidebar">
+              <div class="thumbnail-list" id="thumbnailList"></div>
+            </aside>
+            <button
+              type="button"
+              class="sidebar-edge-toggle"
+              id="sidebarEdgeToggle"
+              aria-label="Thumbnails"
+              aria-expanded="true"
+            >
+              <span class="edge-arrow" aria-hidden="true"></span>
+              <span class="edge-tooltip" id="sidebarEdgeTooltip" data-i18n="thumbnailsTooltip">Küçük Resimler (Ctrl+1)</span>
+            </button>
+          </div>
+
+          <div class="preview-pane">
+            <!-- Yüzen Çizim / Şekil Aktif Araç Ayar Çubuğu -->
+            <div class="floating-tool-bar hidden" id="activeDrawBar">
+              <label class="swatch-btn">
+                <input type="color" id="drawColorInput" value="#e5322d" />
+                <span class="swatch-circle" id="drawColorSwatch" style="background:#e5322d"></span>
+              </label>
+              <div class="mini-sep"></div>
+              <div class="ftb-field">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6" stroke-width="1.5"></line><line x1="4" y1="12" x2="20" y2="12" stroke-width="2.5"></line><line x1="4" y1="18" x2="20" y2="18" stroke-width="4"></line></svg>
+                <input type="number" id="drawSizeInput" value="4" min="1" max="48" />
+              </div>
+              <div class="mini-sep"></div>
+              <div class="ftb-field">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"></path></svg>
+                <input type="number" id="drawOpacityInput" value="100" min="10" max="100" step="5" />
+              </div>
+              <div class="mini-sep"></div>
+              <span class="ftb-hint" id="activeDrawHint">Sayfada sürükleyerek çizin</span>
+              <button type="button" class="tool-btn" id="exitToolModeBtn" data-i18n="doneBtn">✓ Bitti</button>
+            </div>
+
+            <!-- Yüzen Seçili Nesne Özellik Çubuğu -->
+            <div class="floating-prop-bar hidden" id="selectedPropBar"></div>
+
+            <!-- Yüzen Belge İçi Arama Çubuğu (Ctrl+F) -->
+            <div class="search-bar hidden" id="searchBar">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <input type="text" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Belgede ara..." autocomplete="off" />
+              <span class="search-count" id="searchCount">0 / 0</span>
+              <div class="mini-sep"></div>
+              <button type="button" class="tool-btn" id="searchPrevBtn" data-i18n-title="searchPrev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"></polyline></svg></button>
+              <button type="button" class="tool-btn" id="searchNextBtn" data-i18n-title="searchNext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+              <button type="button" class="tool-btn" id="searchCloseBtn" data-i18n-title="close">✕</button>
+            </div>
+
+            <!-- Sürekli Kaydırmalı Sayfa Sahnesi -->
+            <div class="preview-stage" id="previewStage">
+              <div class="preview-pages-stack" id="previewPagesStack"></div>
+            </div>
+
+            <!-- Alt Yüzen Sayfa & Zoom Kapsülü -->
+            <div class="floating-nav-pill" id="floatingNavPill">
+              <button type="button" class="tool-btn" id="prevPageBtn" data-i18n-title="prevPage">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+              </button>
+              <input type="text" inputmode="numeric" class="page-jump-input" id="pageJumpInput" value="1" aria-label="Page" />
+              <span class="page-jump-total" id="pageJumpTotal">/ 1</span>
+              <button type="button" class="tool-btn" id="nextPageBtn" data-i18n-title="nextPage">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </button>
+              <div class="mini-sep"></div>
+              <button type="button" class="tool-btn" id="zoomOutBtn" data-i18n-title="zoomOut">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+              <button type="button" class="zoom-level-btn" id="zoomResetBtn" data-i18n-title="zoomReset">100%</button>
+              <button type="button" class="tool-btn" id="zoomInBtn" data-i18n-title="zoomIn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </button>
+              <button type="button" class="tool-btn" id="zoomFitBtn" data-i18n="fitBtn" data-i18n-title="fitBtnTitle">Sığdır</button>
+            </div>
+
+            <div class="preview-footer">
+              <span id="previewSourceLabel">Kaynak: —</span>
+              <span class="footer-api-status" id="footerApiStatus">
+                <span class="status-dot" id="footerApiDot"></span>
+                <span id="footerApiText">Office hazır</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- B) IZGARA (GRID) GÖVDESİ -->
+      <div class="grid-layout hidden" id="gridLayout">
+        <div class="grid-container" id="gridContainer"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= SAYFA ARASI "+" EKLEME POPOVER'I ================= -->
+  <div class="between-popover hidden" id="betweenAddPopover" role="menu">
+    <button type="button" class="between-pop-item" id="betweenAddDocBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+      <span data-i18n="betweenAddDoc">Belge Ekle</span>
+    </button>
+    <button type="button" class="between-pop-item" id="betweenAddBlankBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="12" y1="9" x2="12" y2="15"></line><line x1="9" y1="12" x2="15" y2="12"></line></svg>
+      <span data-i18n="betweenAddBlank">Boş Sayfa Ekle</span>
+    </button>
+  </div>
+
+  <!-- ================= FİLİGRAN (WATERMARK) AYAR PANELİ ================= -->
+  <div class="wm-modal-backdrop hidden" id="watermarkPanel">
+    <div class="wm-modal-card">
+      <div class="wm-header">
+        <h3 data-i18n="wmTitle">Filigran (Watermark) Ayarları</h3>
+        <button type="button" class="icon-btn-sm" id="closeWmPanelBtn">✕</button>
+      </div>
+
+      <div class="wm-body">
+        <div class="wm-type-tabs">
+          <button type="button" class="wm-tab active" data-wm-type="text" data-i18n="wmTabText">Metin Filigranı</button>
+          <button type="button" class="wm-tab" data-wm-type="image" data-i18n="wmTabImage">Resim / Logo</button>
+        </div>
+
+        <div id="wmTextFields">
+          <label class="wm-label" data-i18n="wmTextLabel">Filigran Metni</label>
+          <input type="text" class="wm-input" id="wmTextInput" data-i18n-placeholder="wmTextPlaceholder" placeholder="Örn: TASLAK, GİZLİ, KOPYA..." value="TASLAK" />
+
+          <div class="wm-row mt-8">
+            <div class="wm-col">
+              <label class="wm-label" data-i18n="wmFontSize">Yazı Boyutu</label>
+              <input type="number" class="wm-input" id="wmFontSizeInput" value="48" min="14" max="140" />
+            </div>
+            <div class="wm-col">
+              <label class="wm-label" data-i18n="wmColor">Renk</label>
+              <input type="color" class="wm-color" id="wmColorInput" value="#64748b" />
+            </div>
+            <div class="wm-col">
+              <label class="wm-label" data-i18n="wmBold">Kalın</label>
+              <label class="wm-check-box"><input type="checkbox" id="wmBoldCheck" checked /> <span data-i18n="wmBold">Kalın</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div id="wmImageFields" class="hidden">
+          <button type="button" class="btn-secondary btn-full" id="chooseWmImageBtn" data-i18n="wmChooseImg">Filigran Resmi / Logo Seç (PNG, JPG)</button>
+          <div class="wm-img-preview hidden" id="wmImgPreviewBox">
+            <img id="wmImgPreview" alt="Watermark Preview" />
+          </div>
+          <label class="wm-label mt-8"><span data-i18n="wmLogoWidth">Logo Genişliği</span> (<span id="wmImgScaleVal">38%</span>)</label>
+          <input type="range" class="wm-range" id="wmImgScaleRange" min="12" max="85" value="38" />
+        </div>
+
+        <div class="wm-row mt-10">
+          <div class="wm-col">
+            <label class="wm-label" data-i18n="wmLayout">Yerleşim Türü</label>
+            <select class="wm-input" id="wmLayoutSelect">
+              <option value="center" data-i18n="wmLayoutCenter">Merkez (Tekli)</option>
+              <option value="tiled" data-i18n="wmLayoutTiled">Tekrarlı Döşeme (Mozaik)</option>
+              <option value="top-left" data-i18n="wmLayoutTL">Üst Sol</option>
+              <option value="top-right" data-i18n="wmLayoutTR">Üst Sağ</option>
+              <option value="bottom-left" data-i18n="wmLayoutBL">Alt Sol</option>
+              <option value="bottom-right" data-i18n="wmLayoutBR">Alt Sağ</option>
+            </select>
+          </div>
+          <div class="wm-col">
+            <label class="wm-label" data-i18n="wmScope">Kapsam</label>
+            <select class="wm-input" id="wmScopeSelect">
+              <option value="all" data-i18n="wmScopeAll">Tüm Sayfalar</option>
+              <option value="current" data-i18n="wmScopeCurrent">Sadece Aktif Sayfa</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="wm-label mt-10"><span data-i18n="wmAngle">Açı</span> (<span id="wmAngleVal">-45°</span>)</label>
+        <input type="range" class="wm-range" id="wmAngleRange" min="-90" max="90" value="-45" />
+
+        <label class="wm-label mt-8"><span data-i18n="wmOpacity">Opaklık</span> (<span id="wmOpacityVal">25%</span>)</label>
+        <input type="range" class="wm-range" id="wmOpacityRange" min="5" max="85" value="25" />
+      </div>
+
+      <div class="wm-footer">
+        <button type="button" class="btn-danger btn-sm" id="removeWmBtn" data-i18n="wmRemove">Filigranı Kaldır</button>
+        <button type="button" class="btn-primary btn-sm" id="applyWmBtn" data-i18n="wmApply">Filigranı Uygula</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= GLOBAL DROP & YÜKLEME & TOAST ================= -->
+  <div class="global-drop-overlay hidden" id="globalDropOverlay">
+    <div class="global-drop-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+      <h3 data-i18n="globalDropTitle">Yeni sayfaları eklemek için bırakın</h3>
+      <p data-i18n="globalDropSub">PDF, Resim, Word, Excel veya PowerPoint dosyaları anında eklenecek</p>
+    </div>
+  </div>
+
+  <div class="loading-overlay hidden" id="loadingOverlay">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <h3 id="loadingTitle">Dosyalar işleniyor...</h3>
+      <p id="loadingSubtitle">Lütfen bekleyin</p>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- ================= HARİCİ KÜTÜPHANELER ================= -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <!-- ================= UYGULAMA SCRIPTLERİ ================= -->
+  <script src="js/i18n.js"></script>
+  <script src="js/apiClient.js"></script>
+  <script src="js/pdfHandler.js"></script>
+  <script src="js/annotations.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Ortam & Log Dosyaları
+.env
+*.log
+
+# Paketleme / Build
+dist/
+build/
+
+# İşletim Sistemi & IDE
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
