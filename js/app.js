@@ -1,16 +1,14 @@
 /**
- * TinyPDF Lite — Ana Uygulama Kontrolcüsü (app.js)
- * ------------------------------------------------
- * - Belge Modu: Eşit ölçekli sol küçük resim paneli ve sayfalar arası "+" ekleme menüsü
- * - Izgara (Grid) Modu: Büyük kağıt kartları (döndürülünce boyutu sabit kalır) ve sayfa arası "+"
- * - 6 Düzenleme Aracı: Metin, Çiz (Kalem/Fosforlu/Silgi), Şekil (+Konuşma Balonu),
- *   Karala (üzerine gelince önizlemeli), Resim ve Filigran (Metin/Logo + Döşeme)
- * - Sürekli kaydırmalı HiDPI önizleme, PDF.js TextLayer metin seçimi, Ctrl+F arama,
- *   sunucusuz DOCX/XLSX dönüştürme ve Ctrl+Z geri alma.
+ * TinyPDF LITE v1.1 — Ana Uygulama Kontrolcüsü (app.js)
+ * -----------------------------------------------------
+ * - Belge Modu: Eşit ölçekli sol küçük resim paneli (canlı düzenleme önizlemeli) ve sayfa arası "+"
+ * - Izgara (Grid) Modu: Tüm sayfaları sola/sağa döndürme, altta yüzen seçim çubuğu ve canlı düzenleme katmanı
+ * - Bölünmüş İndir menüsü: İndir, Sıkıştır ve İndir (PyMuPDF + tarayıcı yedeği) ve Yazdır
+ * - 7 Düzenleme Aracı, PDF.js TextLayer metin seçimi, Ctrl+F arama, Ctrl+Z/Y geçmiş ve TR/EN dil desteği
  */
 
 document.addEventListener("DOMContentLoaded", () => {
-  // ================= UYGULAMA DURUMU =================
+  // Uygulama durumu
   const state = {
     sourceDocs: {},
     thumbnailCache: {},
@@ -43,12 +41,12 @@ document.addEventListener("DOMContentLoaded", () => {
   // Uzun kenar sabit ölçekleri (dikey ve 90° yatay kağıtların boyut eşitliği için)
   const SIDEBAR_LONG_EDGE = 140;
   const GRID_LONG_EDGE = 212;
-  // Belge görünümünde tüm sayfalar %100 zoom'da standart A4 uzun kenarına (841.89 pt)
-  // oranlanır; böylece taranmış yüksek-DPI A4'ler, standart A4'ler ve slaytlar oranını bozmadan uyumlu görünür!
+  // Belge görünümünde tüm sayfalar 100% zoom'da A4 uzun kenarına (841.89 pt)
+  // oranlanır; böylece yüksek-DPI taranmış sayfalar, A4/Letter ve 16:9 slaytlar uyumlu görünür.
   const PREVIEW_REF_LONG_EDGE = 841.89;
   const tr = (key, vars = null) => (typeof I18n !== "undefined" ? I18n.t(key, vars) : key);
 
-  // ================= DOM REFERANSLARI =================
+  // DOM referansları
   const $ = (id) => document.getElementById(id);
   const els = {
     fileInput: $("fileInput"),
@@ -60,20 +58,18 @@ document.addEventListener("DOMContentLoaded", () => {
     normalModeBtn: $("normalModeBtn"),
     gridModeBtn: $("gridModeBtn"),
 
-    moreMenuDropdown: $("moreMenuDropdown"),
-    moreMenuBtn: $("moreMenuBtn"),
-    moreMenuPanel: $("moreMenuPanel"),
-    menuRotateAllBtn: $("menuRotateAllBtn"),
-    menuReverseOrderBtn: $("menuReverseOrderBtn"),
-    footerApiDot: $("footerApiDot"),
-    footerApiText: $("footerApiText"),
-
     undoBtn: $("undoBtn"),
     redoBtn: $("redoBtn"),
     subbarRightSep: $("subbarRightSep"),
     langToggleBtn: $("langToggleBtn"),
     themeToggleBtn: $("themeToggleBtn"),
+    downloadSplitGroup: $("downloadSplitGroup"),
     downloadPdfBtn: $("downloadPdfBtn"),
+    downloadMenuBtn: $("downloadMenuBtn"),
+    downloadMenuPanel: $("downloadMenuPanel"),
+    menuDownloadBtn: $("menuDownloadBtn"),
+    menuCompressDownloadBtn: $("menuCompressDownloadBtn"),
+    menuPrintBtn: $("menuPrintBtn"),
 
     // Açılış Ekranı
     landingView: $("landingView"),
@@ -95,6 +91,9 @@ document.addEventListener("DOMContentLoaded", () => {
     toolDrawBtn: $("toolDrawBtn"),
     toolDrawLabel: $("toolDrawLabel"),
     drawMenuPanel: $("drawMenuPanel"),
+    toolMarkupBtn: $("toolMarkupBtn"),
+    toolMarkupLabel: $("toolMarkupLabel"),
+    markupMenuPanel: $("markupMenuPanel"),
     toolShapeBtn: $("toolShapeBtn"),
     toolShapeLabel: $("toolShapeLabel"),
     shapeMenuPanel: $("shapeMenuPanel"),
@@ -137,10 +136,15 @@ document.addEventListener("DOMContentLoaded", () => {
     previewPagesStack: $("previewPagesStack"),
     previewSourceLabel: $("previewSourceLabel"),
 
+    footerApiDot: $("footerApiDot"),
+    footerApiText: $("footerApiText"),
+
     // Izgara Modu
     gridLayout: $("gridLayout"),
     gridCountText: $("gridCountText"),
     gridSelectAllBtn: $("gridSelectAllBtn"),
+    gridRotateAllLeftBtn: $("gridRotateAllLeftBtn"),
+    gridRotateAllRightBtn: $("gridRotateAllRightBtn"),
     selectionBar: $("selectionBar"),
     selectionCountLabel: $("selectionCountLabel"),
     batchRotateBtn: $("batchRotateBtn"),
@@ -192,7 +196,7 @@ document.addEventListener("DOMContentLoaded", () => {
     eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
   };
 
-  // ================= BAŞLANGIÇ KURULUMU =================
+  // Başlangıç kurulumu
   initTheme();
   initLanguage();
   initApiHealthCheck();
@@ -282,6 +286,76 @@ document.addEventListener("DOMContentLoaded", () => {
     els.sidebarEdgeToggle.setAttribute("aria-expanded", String(state.sidebarOpen));
   }
 
+  let miniOverlayTimer = null;
+
+  // Düzenleme ve filigran katmanlarını Izgara / Sol Panel kartına asenkron çizer.
+  // Hızlı ardışık güncellemelerde eski çizimin yeniyi ezmemesi için overlayToken kontrolü yapılır.
+  async function syncMiniOverlayOnSheet(sheetEl, page) {
+    if (!sheetEl || !page) return;
+    const token = String((Number(sheetEl.dataset.overlayToken || 0) || 0) + 1);
+    sheetEl.dataset.overlayToken = token;
+
+    const blankEl = sheetEl.querySelector(".thumb-blank");
+    const hasEdits = AnnotationsEngine.hasPageVisualEdits(page.id);
+    if (blankEl) blankEl.classList.toggle("has-edits", hasEdits);
+
+    if (!hasEdits) {
+      sheetEl.querySelectorAll(".mini-overlay-img").forEach((img) => img.remove());
+      return;
+    }
+
+    const res = await AnnotationsEngine.renderMiniOverlayDataUrls(
+      page.id,
+      page.baseWidth || 595.28,
+      page.baseHeight || 841.89
+    );
+    if (sheetEl.dataset.overlayToken !== token) return;
+
+    const applyLayer = (kind, url) => {
+      const selector = `.mini-overlay-img.${kind}`;
+      let img = sheetEl.querySelector(selector);
+      if (!url) {
+        if (img) img.remove();
+        return;
+      }
+      if (!img) {
+        img = document.createElement("img");
+        img.className = `mini-overlay-img ${kind}`;
+        img.alt = "";
+        img.setAttribute("aria-hidden", "true");
+        if (kind === "multiply") {
+          const normEl = sheetEl.querySelector(".mini-overlay-img.normal");
+          if (normEl) sheetEl.insertBefore(img, normEl);
+          else sheetEl.appendChild(img);
+        } else {
+          sheetEl.appendChild(img);
+        }
+      }
+      if (img.src !== url) img.src = url;
+    };
+
+    if (!res) {
+      sheetEl.querySelectorAll(".mini-overlay-img").forEach((img) => img.remove());
+      return;
+    }
+    applyLayer("multiply", res.multiplyUrl);
+    applyLayer("normal", res.normalUrl);
+  }
+
+  function refreshVisibleMiniOverlays() {
+    clearTimeout(miniOverlayTimer);
+    miniOverlayTimer = setTimeout(() => {
+      els.thumbnailList.querySelectorAll(".thumb-item").forEach((item) => {
+        const page = getPageById(item.dataset.pageId);
+        if (page) syncMiniOverlayOnSheet(item.querySelector(".thumb-paper-sheet"), page);
+      });
+      els.gridContainer.querySelectorAll(".grid-slot").forEach((slot) => {
+        const page = getPageById(slot.dataset.pageId);
+        if (page) syncMiniOverlayOnSheet(slot.querySelector(".grid-paper-sheet"), page);
+      });
+    }, 120);
+  }
+
   function initAnnotationsBridge() {
     AnnotationsEngine.init(
       {
@@ -290,7 +364,10 @@ document.addEventListener("DOMContentLoaded", () => {
         getPreviewStack: () => els.previewPagesStack,
         getZoom: () => state.zoom,
         onBeforeMutate: () => pushUndoSnapshot(),
-        onStateChanged: () => syncWatermarkDot(),
+        onStateChanged: () => {
+          syncWatermarkDot();
+          refreshVisibleMiniOverlays();
+        },
         onToolChanged: (tool, opts) => syncEditToolButtons(tool, opts),
         showToast,
       },
@@ -302,6 +379,7 @@ document.addEventListener("DOMContentLoaded", () => {
     els.toolAddTextBtn.classList.toggle("active", tool === "text");
     els.toolRedactBtn.classList.toggle("active", tool === "redact");
     els.toolDrawBtn.classList.toggle("active", tool.startsWith("draw-"));
+    els.toolMarkupBtn.classList.toggle("active", tool.startsWith("markup-"));
     els.toolShapeBtn.classList.toggle("active", tool.startsWith("shape-"));
 
     const drawLabels = {
@@ -311,11 +389,20 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     els.toolDrawLabel.textContent = drawLabels[tool] || tr("toolDraw");
 
-    // Çizim / Şekil / Silgi / Karala / Metin aktifken üstte yüzen ayar çubuğunu göster
+    const markupLabels = {
+      "markup-highlight": tr("markupHighlight"),
+      "markup-underline": tr("markupUnderline"),
+      "markup-strikethrough": tr("markupStrikethrough"),
+      "markup-squiggle": tr("markupSquiggle"),
+    };
+    els.toolMarkupLabel.textContent = markupLabels[tool] || tr("toolMarkup");
+
+    // Çizim / İşaretleme / Şekil / Silgi / Karala / Metin aktifken üstte yüzen ayar çubuğunu göster
     const showDrawBar =
       tool === "draw-pencil" ||
       tool === "draw-highlighter" ||
       tool === "draw-eraser" ||
+      tool.startsWith("markup-") ||
       tool.startsWith("shape-") ||
       tool === "redact" ||
       tool === "text";
@@ -332,6 +419,10 @@ document.addEventListener("DOMContentLoaded", () => {
         "draw-pencil": tr("hintPencil"),
         "draw-highlighter": tr("hintHighlighter"),
         "draw-eraser": tr("hintEraser"),
+        "markup-highlight": tr("hintMarkup"),
+        "markup-underline": tr("hintMarkup"),
+        "markup-strikethrough": tr("hintMarkup"),
+        "markup-squiggle": tr("hintMarkup"),
         redact: tr("hintRedact"),
       };
       els.activeDrawHint.textContent = hints[tool] || tr("hintShape");
@@ -404,18 +495,26 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(tr("toastMoved", { from: evt.oldIndex + 1, to: evt.newIndex + 1 }));
   }
 
-  // ================= AÇILIR MENÜLER & SAYFA ARASI "+" POPOVER =================
+  // Açılır menüler ve sayfa arası "+" menüsü
   function closeAllDropdowns() {
-    [els.moreMenuPanel, els.drawMenuPanel, els.shapeMenuPanel].forEach((p) => {
+    [els.downloadMenuPanel, els.drawMenuPanel, els.markupMenuPanel, els.shapeMenuPanel].forEach((p) => {
       if (p) p.classList.add("hidden");
     });
+    if (els.downloadSplitGroup) els.downloadSplitGroup.classList.remove("open");
+    if (els.downloadMenuBtn) els.downloadMenuBtn.setAttribute("aria-expanded", "false");
     closeBetweenPopover();
   }
 
   function toggleDropdown(panelEl) {
     const isHidden = panelEl.classList.contains("hidden");
     closeAllDropdowns();
-    if (isHidden) panelEl.classList.remove("hidden");
+    if (isHidden) {
+      panelEl.classList.remove("hidden");
+      if (panelEl === els.downloadMenuPanel) {
+        els.downloadSplitGroup.classList.add("open");
+        els.downloadMenuBtn.setAttribute("aria-expanded", "true");
+      }
+    }
   }
 
   function openBetweenPopover(anchorBtn, afterPageId) {
@@ -448,7 +547,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.betweenTargetPageId = null;
   }
 
-  // ================= GERİ AL (UNDO) & İLERİ AL (REDO) =================
+  // Geri al (Undo) ve ileri al (Redo)
   function captureCurrentSnapshot() {
     return {
       pages: state.pages.map((p) => ({ ...p })),
@@ -499,7 +598,7 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(tr("toastRedo"));
   }
 
-  // ================= DOSYA YÜKLEME =================
+  // Dosya yükleme
   function openFilePicker(insertAfterId = null) {
     state.insertAfterPageId = insertAfterId;
     els.fileInput.value = "";
@@ -532,7 +631,7 @@ document.addEventListener("DOMContentLoaded", () => {
           pdfBytes = await PdfHandler.convertImageToPdfBytes(file);
         } else if (kind === "office") {
           // Çok katmanlı kesintisiz dönüştürme: Yerel motor hazırsa tüm Office formatlarını
-          // (DOC, DOCX, XLS, XLSX, PPT, PPTX) uyarısız çevirir; kapalıysa tarayıcı içi JS devralır!
+          // (DOC, DOCX, XLS, XLSX, PPT, PPTX) uyarısız çevirir; kapalıysa tarayıcı içi JS devralır.
           if (state.apiStatus.online && state.apiStatus.officeReady) {
             updateLoading(tr("loadingOffice"), file.name);
             try {
@@ -606,7 +705,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     state.sourceDocs[docId] = { id: docId, name: sourceName, bytes: pdfBytes, pdfJsDoc, defaultSize };
 
-    // Farklı boyutlu (dikey/yatay karışık) sayfalarda ilk andan itibaren %100 doğru oran!
+    // Farklı boyutlu (dikey/yatay karışık) sayfalarda ilk andan itibaren doğru en-boy oranını al.
     const preloadDims = pdfJsDoc.numPages <= 80;
     const created = [];
     for (let i = 0; i < pdfJsDoc.numPages; i++) {
@@ -660,7 +759,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  // ================= EŞİT ÖLÇEKLİ KAĞIT GEOMETRİSİ (DİKEY = YATAY BOY!) =================
+  // Eşit ölçekli kağıt hesapları
   /**
    * Uzun kenarı sabit tutarak dikey ve 90° yatay sayfaların aynı fiziksel ölçekte
    * görünmesini sağlar (döndürülünce sayfa küçülmez, sadece en ve boy yer değiştirir).
@@ -690,7 +789,7 @@ document.addEventListener("DOMContentLoaded", () => {
     sheetEl.style.transform = `rotate(${page.visualRotation}deg)`;
   }
 
-  // ================= SAYFA İŞLEMLERİ =================
+  // Sayfa işlemleri
   function getPageById(id) {
     return state.pages.find((p) => p.id === id) || null;
   }
@@ -699,13 +798,14 @@ document.addEventListener("DOMContentLoaded", () => {
     return state.pages.findIndex((p) => p.id === id);
   }
 
-  function rotatePage(pageId, skipUndo = false) {
+  // delta = +90 (sağa) veya -90 (sola); rotation her zaman 0..270 arasında tutulur.
+  function rotatePage(pageId, skipUndo = false, delta = 90) {
     const page = getPageById(pageId);
     if (!page) return;
     if (!skipUndo) pushUndoSnapshot();
 
-    page.rotation = (page.rotation + 90) % 360;
-    page.visualRotation += 90;
+    page.rotation = (((page.rotation + delta) % 360) + 360) % 360;
+    page.visualRotation += delta;
 
     const thumb = els.thumbnailList.querySelector(`[data-page-id="${pageId}"]`);
     if (thumb) {
@@ -746,7 +846,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function insertBlankPage(afterPageId = null) {
     pushUndoSnapshot();
     // Referans sayfanın (ör. A4, US Letter veya 16:9 slayt) gerçek kağıt boyutunu miras al
-    // ki eklenen boş sayfa hem Belge hem Izgara görünümünde ve PDF çıktısında birebir uyumlu olsun!
+    // ki eklenen boş sayfa hem Belge hem Izgara görünümünde ve PDF çıktısında aynı boyutta olsun.
     const refPage =
       (afterPageId && getPageById(afterPageId)) ||
       getPageById(state.activePageId) ||
@@ -815,7 +915,7 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(tr("toastCleared"));
   }
 
-  // ================= GÖRÜNÜM MODU & RENDER =================
+  // Görünüm modu ve render
   function syncSubbarForViewMode() {
     const isNormal = state.viewMode === "normal";
     els.normalModeBtn.classList.toggle("active", isNormal);
@@ -854,7 +954,7 @@ document.addEventListener("DOMContentLoaded", () => {
     els.landingView.classList.toggle("hidden", has);
     els.workspaceView.classList.toggle("hidden", !has);
     els.filenameBox.classList.toggle("hidden", !has);
-    els.downloadPdfBtn.classList.toggle("hidden", !has);
+    els.downloadSplitGroup.classList.toggle("hidden", !has);
     els.gridCountText.textContent = `${state.pages.length} ${tr("pagesUnit")}`;
 
     if (!has) return;
@@ -941,6 +1041,7 @@ document.addEventListener("DOMContentLoaded", () => {
           thumbObserver.observe(img);
         }
       }
+      syncMiniOverlayOnSheet(paperSheet, page);
     });
   }
 
@@ -1036,6 +1137,7 @@ document.addEventListener("DOMContentLoaded", () => {
           thumbObserver.observe(img);
         }
       }
+      syncMiniOverlayOnSheet(paperSheet, page);
     });
 
     updateSelectionBar();
@@ -1057,13 +1159,13 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="preview-page-frame">
           <div class="preview-canvas-rotator">
             <canvas class="preview-page-canvas"></canvas>
-            <div class="textLayer"></div>
-            <div class="watermark-layer"></div>
-            <div class="annotation-layer"></div>
             <div class="blank-page-placeholder${page.type === "blank" ? "" : " hidden"}">
               <span>${tr("blankPlaceholderTitle")}</span>
               <small>${tr("blankPlaceholderSub")}</small>
             </div>
+            <div class="textLayer"></div>
+            <div class="watermark-layer"></div>
+            <div class="annotation-layer"></div>
           </div>
         </div>
       `;
@@ -1160,7 +1262,10 @@ document.addEventListener("DOMContentLoaded", () => {
         textLayer
       );
       if (!res) delete slotEl.dataset.renderedZoom;
-      else if (state.search.query) applySearchHighlightsToSlot(slotEl, page.id);
+      else {
+        AnnotationsEngine.syncLayerCursors();
+        if (state.search.query) applySearchHighlightsToSlot(slotEl, page.id);
+      }
     } catch (err) {
       delete slotEl.dataset.renderedZoom;
       console.error("Önizleme hatası:", err);
@@ -1203,7 +1308,7 @@ document.addEventListener("DOMContentLoaded", () => {
     els.gridSelectAllBtn.querySelector("span").textContent = all ? tr("deselectAll") : tr("selectAll");
   }
 
-  // ================= SCROLL SENKRONİZASYONU & ZOOM =================
+  // Kaydırma senkronizasyonu ve zoom
   function setActivePageUI(pageId, scrollSidebar = true) {
     if (!pageId) return;
     const changed = state.activePageId !== pageId;
@@ -1327,7 +1432,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setZoom(Math.min(aw / ew, ah / eh, 1.6), true);
   }
 
-  // ================= BELGE İÇİ ARAMA (CTRL+F) =================
+  // Belge içi arama (Ctrl+F)
   function openSearchBar() {
     if (state.pages.length === 0) return;
     if (state.viewMode !== "normal") setViewMode("normal");
@@ -1459,7 +1564,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 180);
   }
 
-  // ================= FİLİGRAN (WATERMARK) PANELİ =================
+  // Filigran paneli
   function openWatermarkPanel() {
     const wm = AnnotationsEngine.getWatermarkConfig();
     els.wmTextInput.value = wm.text || "TASLAK";
@@ -1517,17 +1622,80 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(tr("toastWmApplied"), "success");
   }
 
-  // ================= PDF DERLEME VE İNDİRME (TÜM DÜZENLEMELERLE!) =================
-  async function exportPdf(pagesToExport, customSuffix = "") {
+  // PDF derleme, sıkıştırma, yazdırma ve indirme
+  let currentPrintBlobUrl = null;
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes < 1024) return `${Math.max(0, bytes || 0)} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function triggerBlobDownload(bytes, filename) {
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  // Derlenmiş PDF'i gizli bir iframe'e yükleyip tarayıcının yazdırma penceresini açar.
+  function printPdfBytes(pdfBytes) {
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    if (currentPrintBlobUrl) {
+      URL.revokeObjectURL(currentPrintBlobUrl);
+      currentPrintBlobUrl = null;
+    }
+    const url = URL.createObjectURL(blob);
+    currentPrintBlobUrl = url;
+
+    const oldFrame = document.getElementById("tinypdfPrintFrame");
+    if (oldFrame) oldFrame.remove();
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "tinypdfPrintFrame";
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+
+    iframe.addEventListener("load", () => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch (_) {
+        const win = window.open(url, "_blank");
+        if (!win) showToast(tr("toastPrintErr"), "error");
+      }
+    });
+
+    iframe.src = url;
+    document.body.appendChild(iframe);
+  }
+
+  async function exportPdf(pagesToExport, customSuffix = "", options = {}) {
     if (!pagesToExport || pagesToExport.length === 0) {
       showToast(tr("toastNoPages"), "warning");
       return;
     }
 
+    const doCompress = Boolean(options.compress);
+    const doPrint = Boolean(options.print);
+
     AnnotationsEngine.selectObject(null);
-    showLoading(tr("loadingExport"), tr("loadingExportSub", { n: pagesToExport.length }));
+    showLoading(
+      doPrint ? tr("loadingPrint") : tr("loadingExport"),
+      doPrint ? tr("loadingPrintSub", { n: pagesToExport.length }) : tr("loadingExportSub", { n: pagesToExport.length })
+    );
     try {
-      const pdfBytes = await PdfHandler.buildFinalPdf(
+      const builtBytes = await PdfHandler.buildFinalPdf(
         pagesToExport,
         state.sourceDocs,
         (pageId, pageW, pageH) => AnnotationsEngine.renderOverlayPngBytesForPage(pageId, pageW, pageH)
@@ -1537,25 +1705,61 @@ document.addEventListener("DOMContentLoaded", () => {
       const safeName = rawName.replace(/[<>:"/\\|?*]+/g, "_") || "tinypdf-belge";
       const finalFileName = `${safeName}${customSuffix}.pdf`;
 
-      const blob = new Blob([pdfBytes], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = finalFileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      if (doPrint) {
+        printPdfBytes(builtBytes);
+        return;
+      }
+
+      if (doCompress) {
+        updateLoading(tr("loadingCompress"), tr("loadingCompressSub"));
+        const origSize = builtBytes.length;
+        let finalBytes = builtBytes;
+        try {
+          if (state.apiStatus.online) {
+            const res = await ApiClient.compressPdf(builtBytes, finalFileName);
+            finalBytes = res.bytes && res.bytes.length < origSize ? res.bytes : builtBytes;
+          } else {
+            finalBytes = await PdfHandler.compressPdfInBrowser(builtBytes);
+          }
+        } catch (_) {
+          finalBytes = await PdfHandler.compressPdfInBrowser(builtBytes);
+        }
+
+        triggerBlobDownload(finalBytes, finalFileName);
+        const pct = Math.round((1 - finalBytes.length / Math.max(origSize, 1)) * 100);
+        if (pct >= 1) {
+          showToast(
+            tr("toastCompressedDownloaded", {
+              name: finalFileName,
+              orig: formatBytes(origSize),
+              comp: formatBytes(finalBytes.length),
+              pct,
+            }),
+            "success"
+          );
+        } else {
+          showToast(
+            tr("toastCompressedAlreadyOptimal", {
+              name: finalFileName,
+              comp: formatBytes(finalBytes.length),
+            }),
+            "success"
+          );
+        }
+        return;
+      }
+
+      triggerBlobDownload(builtBytes, finalFileName);
       showToast(tr("toastDownloaded", { name: finalFileName }), "success");
     } catch (err) {
       console.error("PDF export hatası:", err);
-      showToast(tr("toastExportErr"), "error");
+      showToast(doPrint ? tr("toastPrintErr") : tr("toastExportErr"), "error");
     } finally {
       hideLoading();
     }
   }
 
-  // ================= OLAY DİNLEYİCİLERİ =================
+  // Olay dinleyicileri
   function bindEvents() {
     els.langToggleBtn.addEventListener("click", toggleLanguage);
     els.themeToggleBtn.addEventListener("click", toggleTheme);
@@ -1563,22 +1767,26 @@ document.addEventListener("DOMContentLoaded", () => {
     els.redoBtn.addEventListener("click", redoLastAction);
     els.logoResetBtn.addEventListener("click", (e) => { e.preventDefault(); if (state.pages.length) clearWorkspace(); });
 
-    // Diğer İşlemler ("..." Menüsü)
-    els.moreMenuBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleDropdown(els.moreMenuPanel); });
-    els.menuRotateAllBtn.addEventListener("click", () => {
+    // Bölünmüş İndirme Butonu (İndir | ⌄: İndir / Sıkıştır ve İndir / Yazdır)
+    els.downloadPdfBtn.addEventListener("click", () => {
       closeAllDropdowns();
-      if (!state.pages.length) return;
-      pushUndoSnapshot();
-      state.pages.forEach((p) => rotatePage(p.id, true));
-      showToast(tr("toastRotatedAll"));
+      exportPdf(state.pages);
     });
-    els.menuReverseOrderBtn.addEventListener("click", () => {
+    els.downloadMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleDropdown(els.downloadMenuPanel);
+    });
+    els.menuDownloadBtn.addEventListener("click", () => {
       closeAllDropdowns();
-      if (state.pages.length < 2) return;
-      pushUndoSnapshot();
-      state.pages.reverse();
-      refreshEntireWorkspace({ scrollToActive: true });
-      showToast(tr("toastReversed"));
+      exportPdf(state.pages);
+    });
+    els.menuCompressDownloadBtn.addEventListener("click", () => {
+      closeAllDropdowns();
+      exportPdf(state.pages, "", { compress: true });
+    });
+    els.menuPrintBtn.addEventListener("click", () => {
+      closeAllDropdowns();
+      exportPdf(state.pages, "", { print: true });
     });
 
     // Sayfa arası "+" popover seçenekleri
@@ -1603,9 +1811,22 @@ document.addEventListener("DOMContentLoaded", () => {
     els.normalModeBtn.addEventListener("click", () => setViewMode("normal"));
     els.gridModeBtn.addEventListener("click", () => setViewMode("grid"));
     els.sidebarEdgeToggle.addEventListener("click", toggleSidebar);
-    els.downloadPdfBtn.addEventListener("click", () => exportPdf(state.pages));
 
-    // ================= 6 DÜZENLEME ARACI BAĞLANTILARI =================
+    // Izgara Tüm Sayfaları Sola / Sağa Döndür
+    els.gridRotateAllLeftBtn.addEventListener("click", () => {
+      if (!state.pages.length) return;
+      pushUndoSnapshot();
+      state.pages.forEach((p) => rotatePage(p.id, true, -90));
+      showToast(tr("toastRotatedAllLeft"));
+    });
+    els.gridRotateAllRightBtn.addEventListener("click", () => {
+      if (!state.pages.length) return;
+      pushUndoSnapshot();
+      state.pages.forEach((p) => rotatePage(p.id, true, 90));
+      showToast(tr("toastRotatedAllRight"));
+    });
+
+    // Düzenleme araçları
     els.toolAddTextBtn.addEventListener("click", () => {
       AnnotationsEngine.setTool(AnnotationsEngine.getTool() === "text" ? "select" : "text");
     });
@@ -1617,6 +1838,16 @@ document.addEventListener("DOMContentLoaded", () => {
         const mode = btn.dataset.drawMode;
         closeAllDropdowns();
         AnnotationsEngine.setTool(`draw-${mode}`);
+      });
+    });
+
+    // Text Markup dropdown (Highlight / Underline / Strikethrough / Squiggle)
+    els.toolMarkupBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleDropdown(els.markupMenuPanel); });
+    els.markupMenuPanel.querySelectorAll("[data-markup-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const kind = btn.dataset.markupKind;
+        closeAllDropdowns();
+        AnnotationsEngine.setTool(`markup-${kind}`);
       });
     });
 
@@ -1855,7 +2086,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // ================= YARDIMCI =================
+  // Yardımcı fonksiyonlar
   function showLoading(title, sub = "") {
     els.loadingTitle.textContent = title;
     els.loadingSubtitle.textContent = sub;

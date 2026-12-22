@@ -1,22 +1,24 @@
 /**
- * TinyPDF Lite — İnteraktif Düzenleme & Filigran Motoru (annotations.js)
- * ----------------------------------------------------------------------
- * %100 tarayıcı içi 6 belge düzenleme aracını yönetir:
- *   1. Add Text   (Metin Ekle — satır içi düzenleme, font, boyut, renk, dolgu, kalın, hizalama)
- *   2. Draw       (Kalem / Fosforlu Kalem / Silgi — çizim sonrası taşınabilir, boyutlandırılabilir vektör nesne)
- *   3. Shape      (Dikdörtgen, Daire, Konuşma Balonu, Onay, Çarpı, Çizgi, Ok — içine metin yazılabilir)
- *   4. Redact     (Karala — tam siyah kapatır, fareyle üzerine gelince alttaki metni gösterir)
- *   5. Add Image  (Resim Ekle — taşı, boyutlandır, döndür, opaklık, değiştir, çoğalt, sil)
- *   6. Watermark  (Filigran — Metin veya Logo, Merkez / Köşe / Çapraz Tekrarlı Döşeme)
+ * TinyPDF LITE v1.1 — İnteraktif Düzenleme ve Filigran Motoru (annotations.js)
+ * ---------------------------------------------------------------------------
+ * Tarayıcı içi 7 düzenleme aracını yönetir:
+ *   1. Metin Ekle       (satır içi düzenleme, font, boyut, renk, dolgu, kalın, hizalama)
+ *   2. Çiz              (Kalem / Fosforlu Kalem / Silgi — taşınabilir vektör nesne)
+ *   3. Metin İşaretleme (Vurgula / Altını Çiz / Üstünü Çiz / Dalgalı Çizgi; tekrar çizimde kalınlaşmaz)
+ *   4. Şekil            (Dikdörtgen, Daire, Konuşma Balonu, Onay, Çarpı, Çizgi, Ok)
+ *   5. Karala           (düzenlerken üzerine gelince önizler, çıktıda kalıcı siyah basar)
+ *   6. Resim Ekle       (taşı, boyutlandır, döndür, opaklık, değiştir, çoğalt, sil)
+ *   7. Filigran         (Metin veya Logo — Merkez, Köşe veya Çapraz Döşeme)
  *
- * Ayrıca PDF İndir aşamasında tüm eklemeleri ve filigranı 3x HiDPI şeffaf PNG
- * katmanı olarak (Türkçe UTF-8 tam destekli) derler.
+ * Çıktı ve küçük resim (Izgara / Sol Panel) önizlemelerini iki katmana ayırır:
+ *   - multiply katmanı: vurgulamalar (BlendMode.Multiply ile siyah metin hep net kalır)
+ *   - normal katman   : metin, çizgi, şekil, karalama, resim ve filigran
  */
 
 const AnnotationsEngine = (() => {
   let annotations = [];
   let selectedId = null;
-  let activeTool = "select"; // 'select' | 'text' | 'draw-pencil' | 'draw-highlighter' | 'draw-eraser' | 'shape-*' | 'redact'
+  let activeTool = "select"; // 'select' | 'text' | 'draw-*' | 'markup-*' | 'shape-*' | 'redact'
   let nextId = 1;
 
   // Varsayılan çizim / şekil parametreleri
@@ -57,6 +59,19 @@ const AnnotationsEngine = (() => {
 
   let propBarEl = null;
   let outsideClickBound = false;
+  // Her görsel değişiklikte artırılır; Izgara ve Sol Panel mini katman önbelleğini tazelemek için kullanılır.
+  let overlayVersion = 0;
+  const miniOverlayCache = new Map();
+
+  function bumpOverlayVersion() {
+    overlayVersion++;
+    miniOverlayCache.clear();
+  }
+
+  function notifyVisualChange() {
+    bumpOverlayVersion();
+    hooks.onStateChanged();
+  }
 
   const tr = (key, vars = null) => (typeof I18n !== "undefined" ? I18n.t(key, vars) : key);
 
@@ -74,7 +89,7 @@ const AnnotationsEngine = (() => {
     propBarEl = selectedPropBarElement;
 
     // Seçili nesnenin (Metin, Çizim, Şekil, Karala, Resim) dışına — boş PDF alanına,
-    // sahneye veya başka herhangi bir yere — tıklandığında seçimi anında kaldır!
+    // sahneye veya başka herhangi bir yere — tıklandığında seçimi kaldır.
     if (!outsideClickBound) {
       outsideClickBound = true;
       document.addEventListener("mousedown", (e) => {
@@ -100,12 +115,13 @@ const AnnotationsEngine = (() => {
     }
   }
 
-  // ================= DURUM YÖNETİMİ (UNDO / KLONLAMA) =================
+  // Durum yönetimi (undo / klonlama)
   function getSnapshot() {
     return {
       annotations: annotations.map((a) => ({
         ...a,
         points: a.points ? a.points.map((pt) => ({ ...pt })) : undefined,
+        rects: a.rects ? a.rects.map((r) => ({ ...r })) : undefined,
       })),
       watermark: { ...watermark },
     };
@@ -116,17 +132,21 @@ const AnnotationsEngine = (() => {
     annotations = (snap.annotations || []).map((a) => ({
       ...a,
       points: a.points ? a.points.map((pt) => ({ ...pt })) : undefined,
+      rects: a.rects ? a.rects.map((r) => ({ ...r })) : undefined,
     }));
     watermark = snap.watermark ? { ...snap.watermark } : watermark;
     selectedId = null;
     hidePropBar();
+    bumpOverlayVersion();
     rerenderAllPages();
+    hooks.onStateChanged();
   }
 
   function clearAll() {
     annotations = [];
     selectedId = null;
     watermark.enabled = false;
+    bumpOverlayVersion();
     hidePropBar();
   }
 
@@ -138,16 +158,20 @@ const AnnotationsEngine = (() => {
         id: `anno_${nextId++}`,
         pageId: toPageId,
         points: a.points ? a.points.map((pt) => ({ ...pt })) : undefined,
+        rects: a.rects ? a.rects.map((r) => ({ ...r })) : undefined,
       });
     });
+    if (src.length) bumpOverlayVersion();
   }
 
   function deletePageAnnotations(pageId) {
+    const before = annotations.length;
     annotations = annotations.filter((a) => a.pageId !== pageId);
     if (selectedId && !annotations.some((a) => a.id === selectedId)) {
       selectedId = null;
       hidePropBar();
     }
+    if (annotations.length !== before) bumpOverlayVersion();
   }
 
   function getAnnotationsForPage(pageId) {
@@ -161,11 +185,12 @@ const AnnotationsEngine = (() => {
   function setWatermarkConfig(nextCfg) {
     hooks.onBeforeMutate();
     watermark = { ...watermark, ...nextCfg };
+    bumpOverlayVersion();
     renderAllWatermarks();
     hooks.onStateChanged();
   }
 
-  // ================= AKTİF ARAÇ & DRAW PARAMETRELERİ =================
+  // Aktif araç ve çizim ayarları
   function setTool(tool) {
     activeTool = tool || "select";
     if (activeTool !== "select") {
@@ -180,6 +205,18 @@ const AnnotationsEngine = (() => {
       if (drawOpts.opacity < 0.6) drawOpts.opacity = 1.0;
       if (drawOpts.strokeWidth > 14) drawOpts.strokeWidth = 4;
       if (drawOpts.color === "#facc15") drawOpts.color = "#e5322d";
+    } else if (activeTool === "markup-highlight") {
+      drawOpts.color = "#facc15";
+      drawOpts.strokeWidth = 2;
+      drawOpts.opacity = 0.38;
+    } else if (activeTool === "markup-underline") {
+      drawOpts.color = "#2563eb";
+      drawOpts.strokeWidth = 2;
+      drawOpts.opacity = 1.0;
+    } else if (activeTool === "markup-strikethrough" || activeTool === "markup-squiggle") {
+      drawOpts.color = "#e5322d";
+      drawOpts.strokeWidth = 2;
+      drawOpts.opacity = 1.0;
     } else if (activeTool.startsWith("shape-")) {
       if (drawOpts.opacity < 0.7) drawOpts.opacity = 1.0;
       if (drawOpts.strokeWidth > 12) drawOpts.strokeWidth = 3;
@@ -209,26 +246,33 @@ const AnnotationsEngine = (() => {
       activeTool === "draw-highlighter" ||
       activeTool.startsWith("shape-") ||
       activeTool === "redact";
+    const isMarkup = activeTool.startsWith("markup-");
     const isTextPlace = activeTool === "text";
     const isEraser = activeTool === "draw-eraser";
 
-    stack.querySelectorAll(".annotation-layer").forEach((layer) => {
-      layer.classList.toggle("drawing-active", isDrawing);
-      layer.classList.toggle("text-place-active", isTextPlace);
-      layer.classList.toggle("eraser-active", isEraser);
-    });
-
-    stack.querySelectorAll(".textLayer").forEach((tl) => {
-      tl.classList.toggle("disabled-for-tool", activeTool !== "select");
+    stack.querySelectorAll(".preview-page-item").forEach((slot) => {
+      const layer = slot.querySelector(".annotation-layer");
+      const tl = slot.querySelector(".textLayer");
+      const hasText = Boolean(tl && tl.children.length > 0);
+      if (layer) {
+        layer.classList.toggle("drawing-active", isDrawing || (isMarkup && !hasText));
+        layer.classList.toggle("text-place-active", isTextPlace);
+        layer.classList.toggle("eraser-active", isEraser);
+        layer.classList.toggle("markup-text-mode", isMarkup && hasText);
+      }
+      if (tl) {
+        tl.classList.toggle("disabled-for-tool", activeTool !== "select" && !(isMarkup && hasText));
+      }
     });
   }
 
-  // ================= DÖNMÜŞ SAYFA KOORDİNAT DÖNÜŞÜMÜ =================
+  // Dönmüş sayfa koordinat dönüşümü
   function getPageRotation(pageId) {
     const p = hooks.getPageById(pageId);
     return p ? (p.rotation || 0) % 360 : 0;
   }
 
+  // Fare koordinatını, sayfa 90/180/270° dönmüş olsa bile döndürülmemiş [0..1] sayfa koordinatına çevirir.
   function clientToLocalNorm(layerEl, clientX, clientY, rot) {
     const r = layerEl.getBoundingClientRect();
     const rx = (clientX - r.left) / Math.max(r.width, 1);
@@ -262,7 +306,7 @@ const AnnotationsEngine = (() => {
     return { dx: sx, dy: sy };
   }
 
-  // ================= SAYFA KATMANI BAĞLAMA (SLOTS) =================
+  // Sayfa katmanı bağlama
   function attachToPageSlot(slotEl, pageId) {
     const layer = slotEl.querySelector(".annotation-layer");
     if (!layer || layer.dataset.bound === "1") {
@@ -297,7 +341,7 @@ const AnnotationsEngine = (() => {
       const rot = getPageRotation(pageId);
       const startPt = clientToLocalNorm(layer, e.clientX, e.clientY, rot);
 
-      // 1) Add Text — tıklanan yere "Insert text here" kutusu ekle ve doğrudan yazmaya aç!
+      // 1) Add Text — tıklanan yere "Insert text here" kutusu ekle ve doğrudan yazmaya aç.
       if (activeTool === "text") {
         e.preventDefault();
         e.stopPropagation();
@@ -323,9 +367,11 @@ const AnnotationsEngine = (() => {
           align: "left",
         };
         annotations.push(obj);
+        bumpOverlayVersion();
         setTool("select");
         renderPageAnnotations(slotEl, pageId);
         selectObject(obj.id, true); // Anında metin düzenleme modunda aç!
+        hooks.onStateChanged();
         return;
       }
 
@@ -337,13 +383,34 @@ const AnnotationsEngine = (() => {
         return;
       }
 
-      // 3) Şekil (Shape) veya Karala (Redact) — sürükleyerek çiz!
-      if (activeTool.startsWith("shape-") || activeTool === "redact") {
+      // 3) Şekil (Shape), Karala (Redact) veya metinsiz/taranmış sayfada İşaretleme (Markup) — sürükleyerek çiz.
+      if (activeTool.startsWith("shape-") || activeTool === "redact" || activeTool.startsWith("markup-")) {
         e.preventDefault();
         e.stopPropagation();
         startDragBoxTool(layer, slotEl, pageId, startPt, rot);
       }
     });
+
+    // Seçili metin üzerinde Vurgula / Altını Çiz / Üstünü Çiz / Dalgalı Çizgi (PDF.js TextLayer)
+    const rotator = slotEl.querySelector(".preview-canvas-rotator");
+    if (rotator) {
+      rotator.addEventListener("mouseup", () => {
+        if (!activeTool.startsWith("markup-")) return;
+        const tl = slotEl.querySelector(".textLayer");
+        if (!tl || tl.children.length === 0) return;
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+        const range = sel.getRangeAt(0);
+        if (!tl.contains(range.commonAncestorContainer) && !range.intersectsNode(tl)) return;
+        const rot = getPageRotation(pageId);
+        const created = createMarkupFromRange(range, layer, pageId, rot, activeTool.replace("markup-", ""));
+        if (created) {
+          sel.removeAllRanges();
+          renderPageAnnotations(slotEl, pageId);
+          notifyVisualChange();
+        }
+      });
+    }
 
     // Silgi sürükleyerek silme
     layer.addEventListener("mousemove", (e) => {
@@ -359,7 +426,7 @@ const AnnotationsEngine = (() => {
     syncLayerCursors();
   }
 
-  // ================= SERBEST ÇİZİM (PENCIL & HIGHLIGHTER) =================
+  // Serbest çizim (kalem ve fosforlu)
   function startFreehandDraw(layer, slotEl, pageId, startPt, rot) {
     const isHighlighter = activeTool === "draw-highlighter";
     const pts = [startPt];
@@ -406,7 +473,7 @@ const AnnotationsEngine = (() => {
 
       if (pts.length < 2) return;
 
-      // Sıkı sınırlayıcı kutu hesapla (çizim sonrası bağımsız taşınabilir/boyutlandırılabilir nesne!)
+      // Sıkı sınırlayıcı kutu hesapla (çizim sonrası bağımsız taşınabilir/boyutlandırılabilir nesne).
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       pts.forEach((p) => {
         if (p.x < minX) minX = p.x;
@@ -448,22 +515,319 @@ const AnnotationsEngine = (() => {
       };
       annotations.push(obj);
       renderPageAnnotations(slotEl, pageId);
-      hooks.onStateChanged();
+      notifyVisualChange();
     };
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   }
 
-  // ================= ŞEKİL (SHAPE) & KARALA (REDACT) SÜRÜKLEYEREK ÇİZME =================
+  // Metin işaretleme (vurgula, altını çiz, üstünü çiz, dalgalı)
+  function expandMarkupRectsToPage(anno) {
+    const rects = anno.rects && anno.rects.length ? anno.rects : [{ rx: 0, ry: 0, rw: 1, rh: 1 }];
+    return rects.map((r) => ({
+      x: anno.x + r.rx * anno.w,
+      y: anno.y + r.ry * anno.h,
+      w: r.rw * anno.w,
+      h: r.rh * anno.h,
+    }));
+  }
+
+  function packPageRectsIntoMarkup(anno, pageRects) {
+    const minX = Math.min(...pageRects.map((m) => m.x));
+    const minY = Math.min(...pageRects.map((m) => m.y));
+    const maxX = Math.max(...pageRects.map((m) => m.x + m.w));
+    const maxY = Math.max(...pageRects.map((m) => m.y + m.h));
+    const bw = Math.max(maxX - minX, 0.005);
+    const bh = Math.max(maxY - minY, 0.005);
+    anno.x = minX;
+    anno.y = minY;
+    anno.w = bw;
+    anno.h = bh;
+    anno.rects = pageRects.map((m) => ({
+      rx: (m.x - minX) / bw,
+      ry: (m.y - minY) / bh,
+      rw: m.w / bw,
+      rh: m.h / bh,
+    }));
+  }
+
+  function mergeSameLinePageRects(rects) {
+    const copy = rects.map((r) => ({ ...r }));
+    copy.sort((a, b) => {
+      const aMid = a.y + a.h / 2;
+      const bMid = b.y + b.h / 2;
+      return Math.abs(aMid - bMid) < Math.min(a.h, b.h) * 0.58 ? a.x - b.x : aMid - bMid;
+    });
+    const merged = [];
+    for (const nr of copy) {
+      const prev = merged[merged.length - 1];
+      if (
+        prev &&
+        Math.abs((prev.y + prev.h / 2) - (nr.y + nr.h / 2)) < Math.max(prev.h, nr.h) * 0.58 &&
+        nr.x <= prev.x + prev.w + 0.012
+      ) {
+        const minX = Math.min(prev.x, nr.x);
+        const minY = Math.min(prev.y, nr.y);
+        const maxX = Math.max(prev.x + prev.w, nr.x + nr.w);
+        const maxY = Math.max(prev.y + prev.h, nr.y + nr.h);
+        prev.x = minX;
+        prev.y = minY;
+        prev.w = maxX - minX;
+        prev.h = maxY - minY;
+      } else {
+        merged.push(nr);
+      }
+    }
+    return merged;
+  }
+
+  function subtractHorizontalIntervals(nr, coverIntervals) {
+    let segs = [{ start: nr.x, end: nr.x + nr.w }];
+    for (const c of coverIntervals) {
+      const next = [];
+      for (const s of segs) {
+        if (c.end <= s.start + 0.002 || c.start >= s.end - 0.002) {
+          next.push(s);
+        } else {
+          if (c.start > s.start + 0.005) next.push({ start: s.start, end: c.start });
+          if (c.end < s.end - 0.005) next.push({ start: c.end, end: s.end });
+        }
+      }
+      segs = next;
+      if (segs.length === 0) break;
+    }
+    return segs
+      .filter((s) => s.end - s.start >= 0.005)
+      .map((s) => ({ x: s.start, y: nr.y, w: s.end - s.start, h: nr.h }));
+  }
+
+  /**
+   * Altını Çiz, Üstünü Çiz ve Dalgalı Çizgi için akıllı tekilleştirme ve birleştirme:
+   * - Tamamen çizili satır tekrar çizilmez (kalınlaşma olmaz).
+   * - Aynı renkle çakışan/bitişik parçalar tek çizgide birleşir.
+   * - Farklı renkle çakışan kısımlar çıkarılır, üst üste binip kalınlaşmaz.
+   */
+  function applyNonHighlightMarkup(pageId, markupKind, candidatePageRects) {
+    const newColor = drawOpts.color;
+    const sameKindAnnos = annotations.filter(
+      (a) => a.pageId === pageId && a.type === "markup" && a.markupKind === markupKind
+    );
+
+    const expanded = sameKindAnnos.map((anno) => ({
+      anno,
+      rects: expandMarkupRectsToPage(anno),
+    }));
+
+    // Önce hiçbir değişiklik yapmadan neyin yeni/eklenecek olduğunu belirle
+    const planMergeTo = new Map(); // primaryAnno -> array of added pageRects
+    const planRemoveIds = new Set();
+    const freshRects = [];
+
+    for (const nr of candidatePageRects) {
+      const nrMid = nr.y + nr.h / 2;
+      const sameLineAll = [];
+      const sameColorTouching = [];
+
+      for (const item of expanded) {
+        if (planRemoveIds.has(item.anno.id)) continue;
+        for (const er of item.rects) {
+          const erMid = er.y + er.h / 2;
+          if (Math.abs(erMid - nrMid) < Math.max(er.h, nr.h) * 0.60) {
+            sameLineAll.push({ anno: item.anno, rect: er });
+            if (
+              item.anno.color === newColor &&
+              nr.x <= er.x + er.w + 0.01 &&
+              nr.x + nr.w >= er.x - 0.01
+            ) {
+              sameColorTouching.push(item);
+            }
+          }
+        }
+      }
+
+      // 1) Aynı satırda zaten tamamen kaplayan bir çizgi varsa hiçbir şey ekleme
+      const alreadyCovered = sameLineAll.some(
+        (e) => e.rect.x <= nr.x + 0.004 && e.rect.x + e.rect.w >= nr.x + nr.w - 0.004
+      );
+      if (alreadyCovered) continue;
+
+      // 2) Farklı renkte çakışan bölümleri çıkar (çizgiler üst üste binip kalınlaşmasın)
+      const diffColorIntervals = sameLineAll
+        .filter((e) => e.anno.color !== newColor)
+        .map((e) => ({ start: e.rect.x, end: e.rect.x + e.rect.w }));
+      const uncoveredSegments = diffColorIntervals.length
+        ? subtractHorizontalIntervals(nr, diffColorIntervals)
+        : [nr];
+      if (uncoveredSegments.length === 0) continue;
+
+      // 3) Aynı renkten dokunan/çakışan çizgi varsa ona ekle ve köprü kurulanları birleştir
+      const uniqueTouching = Array.from(new Set(sameColorTouching)).filter(
+        (item) => !planRemoveIds.has(item.anno.id)
+      );
+      if (uniqueTouching.length > 0 && diffColorIntervals.length === 0) {
+        const primary = uniqueTouching[0];
+        if (!planMergeTo.has(primary)) planMergeTo.set(primary, []);
+        planMergeTo.get(primary).push(...uncoveredSegments);
+        for (let i = 1; i < uniqueTouching.length; i++) {
+          const sec = uniqueTouching[i];
+          planMergeTo.get(primary).push(...sec.rects);
+          planRemoveIds.add(sec.anno.id);
+        }
+      } else {
+        freshRects.push(...uncoveredSegments);
+      }
+    }
+
+    if (planMergeTo.size === 0 && planRemoveIds.size === 0 && freshRects.length === 0) {
+      return null;
+    }
+
+    hooks.onBeforeMutate();
+    let resultAnno = null;
+
+    for (const [primary, addedRects] of planMergeTo.entries()) {
+      const merged = mergeSameLinePageRects([...primary.rects, ...addedRects]);
+      packPageRectsIntoMarkup(primary.anno, merged);
+      resultAnno = primary.anno;
+    }
+
+    if (planRemoveIds.size > 0) {
+      annotations = annotations.filter((a) => !planRemoveIds.has(a.id));
+    }
+
+    if (freshRects.length > 0) {
+      const mergedFresh = mergeSameLinePageRects(freshRects);
+      const obj = {
+        id: `anno_${nextId++}`,
+        pageId,
+        type: "markup",
+        markupKind,
+        x: 0, y: 0, w: 0.1, h: 0.02,
+        rotation: 0,
+        color: newColor,
+        opacity: 1.0,
+        strokeWidth: Math.max(1.5, Math.min(drawOpts.strokeWidth, 8)),
+        rects: [],
+      };
+      packPageRectsIntoMarkup(obj, mergedFresh);
+      annotations.push(obj);
+      resultAnno = obj;
+    }
+
+    bumpOverlayVersion();
+    return resultAnno;
+  }
+
+  function createMarkupFromRange(range, layer, pageId, rot, markupKind) {
+    const rawRects = Array.from(range.getClientRects() || []).filter((r) => r.width >= 2 && r.height >= 2);
+    if (rawRects.length === 0) return null;
+
+    const layerRect = layer.getBoundingClientRect();
+    const normRects = [];
+    for (const r of rawRects) {
+      // Sadece bu sayfa sınırları içinde kalan kutucukları al
+      if (r.right < layerRect.left || r.left > layerRect.right || r.bottom < layerRect.top || r.top > layerRect.bottom) {
+        continue;
+      }
+      const p1 = clientToLocalNorm(layer, r.left, r.top, rot);
+      const p2 = clientToLocalNorm(layer, r.right, r.bottom, rot);
+      const x = Math.min(p1.x, p2.x);
+      const y = Math.min(p1.y, p2.y);
+      const w = Math.abs(p2.x - p1.x);
+      const h = Math.abs(p2.y - p1.y);
+      if (w < 0.002 || h < 0.002) continue;
+      normRects.push({ x, y, w, h });
+    }
+    if (normRects.length === 0) return null;
+
+    const merged = mergeSameLinePageRects(normRects);
+
+    // Altını çiz / Üstünü çiz / Dalgalı çizgi için tekilleştirme & birleştirme
+    if (markupKind !== "highlight") {
+      return applyNonHighlightMarkup(pageId, markupKind, merged);
+    }
+
+    hooks.onBeforeMutate();
+    const obj = {
+      id: `anno_${nextId++}`,
+      pageId,
+      type: "markup",
+      markupKind,
+      x: 0, y: 0, w: 0.1, h: 0.02,
+      rotation: 0,
+      color: drawOpts.color,
+      opacity: drawOpts.opacity,
+      strokeWidth: Math.max(1.5, Math.min(drawOpts.strokeWidth, 8)),
+      rects: [],
+    };
+    packPageRectsIntoMarkup(obj, merged);
+    annotations.push(obj);
+    bumpOverlayVersion();
+    return obj;
+  }
+
+  function buildMarkupSvgMarkup(obj, pixelW, pixelH) {
+    const rects = obj.rects && obj.rects.length ? obj.rects : [{ rx: 0, ry: 0, rw: 1, rh: 1 }];
+    const sw = Math.max(1.4, obj.strokeWidth || 2);
+    const color = obj.color || (obj.markupKind === "highlight" ? "#facc15" : "#e5322d");
+    const op = obj.markupKind === "highlight" ? (obj.opacity ?? 0.38) : 1;
+    const vbW = Math.max(10, Math.round(pixelW || 200));
+    const vbH = Math.max(10, Math.round(pixelH || 40));
+
+    const parts = rects.map((r) => {
+      const rx = r.rx * vbW;
+      const ry = r.ry * vbH;
+      const rw = Math.max(2, r.rw * vbW);
+      const rh = Math.max(2, r.rh * vbH);
+
+      if (obj.markupKind === "highlight") {
+        return `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="2" fill="${color}" fill-opacity="${op}" />`;
+      }
+      if (obj.markupKind === "underline") {
+        const y = ry + rh * 0.94;
+        return `<line x1="${rx.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(rx + rw).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" />`;
+      }
+      if (obj.markupKind === "strikethrough") {
+        const y = ry + rh * 0.52;
+        return `<line x1="${rx.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(rx + rw).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" />`;
+      }
+      // squiggle (dalgalı çizgi — sabit piksel adımlı düzgün sinüs dalgası)
+      const baseY = ry + rh * 0.92;
+      const amp = Math.max(1.6, Math.min(2.8, sw * 1.15));
+      const step = 4.2;
+      let d = `M ${rx.toFixed(1)} ${baseY.toFixed(1)}`;
+      let cx = rx;
+      let up = true;
+      while (cx < rx + rw) {
+        const nx = Math.min(cx + step, rx + rw);
+        const mx = (cx + nx) / 2;
+        const py = baseY + (up ? -amp : amp);
+        d += ` Q ${mx.toFixed(1)} ${py.toFixed(1)} ${nx.toFixed(1)} ${baseY.toFixed(1)}`;
+        cx = nx;
+        up = !up;
+      }
+      return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${Math.max(1.2, sw * 0.78).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" />`;
+    });
+
+    return `<svg class="anno-svg-wrap" viewBox="0 0 ${vbW} ${vbH}" preserveAspectRatio="none">${parts.join("")}</svg>`;
+  }
+
+  // Sürükleyerek kutu çizme (şekil, karala, işaretleme)
   function startDragBoxTool(layer, slotEl, pageId, startPt, rot) {
     const isRedact = activeTool === "redact";
-    const shapeKind = isRedact ? null : activeTool.replace("shape-", "");
+    const isMarkup = activeTool.startsWith("markup-");
+    const shapeKind = isRedact || isMarkup ? null : activeTool.replace("shape-", "");
+    const markupKind = isMarkup ? activeTool.replace("markup-", "") : null;
 
     const preview = document.createElement("div");
     preview.style.position = "absolute";
     preview.style.border = isRedact ? "1.5px solid #000" : `2px dashed ${drawOpts.color}`;
-    preview.style.background = isRedact ? "rgba(0,0,0,0.75)" : "rgba(59,130,246,0.08)";
+    preview.style.background = isRedact
+      ? "rgba(0,0,0,0.75)"
+      : isMarkup && markupKind === "highlight"
+        ? "rgba(250,204,21,0.35)"
+        : "rgba(59,130,246,0.08)";
     preview.style.pointerEvents = "none";
     preview.style.zIndex = "12";
     layer.appendChild(preview);
@@ -498,13 +862,24 @@ const AnnotationsEngine = (() => {
 
       // Eğer kullanıcı sürüklemeden tek tıkladıysa güzel varsayılan boyut oluştur
       if (w < 0.02 && h < 0.02) {
-        w = isRedact ? 0.28 : shapeKind === "check" || shapeKind === "cross" ? 0.09 : 0.24;
-        h = isRedact ? 0.05 : shapeKind === "check" || shapeKind === "cross" ? 0.07 : 0.14;
+        w = isRedact ? 0.28 : isMarkup ? 0.26 : shapeKind === "check" || shapeKind === "cross" ? 0.09 : 0.24;
+        h = isRedact ? 0.05 : isMarkup ? 0.032 : shapeKind === "check" || shapeKind === "cross" ? 0.07 : 0.14;
         x = Math.min(Math.max(startPt.x - w / 2, 0.02), 1 - w);
         y = Math.min(Math.max(startPt.y - h / 2, 0.02), 1 - h);
       } else {
-        w = Math.max(w, 0.03);
-        h = Math.max(h, 0.02);
+        w = Math.max(w, 0.02);
+        h = Math.max(h, 0.015);
+      }
+
+      if (isMarkup && markupKind !== "highlight") {
+        const applied = applyNonHighlightMarkup(pageId, markupKind, [{ x, y, w, h }]);
+        setTool("select");
+        renderPageAnnotations(slotEl, pageId);
+        if (applied) {
+          selectObject(applied.id);
+          hooks.onStateChanged();
+        }
+        return;
       }
 
       hooks.onBeforeMutate();
@@ -518,6 +893,19 @@ const AnnotationsEngine = (() => {
           rotation: 0,
           fillColor: "#000000",
           opacity: 1.0,
+        };
+      } else if (isMarkup) {
+        obj = {
+          id: `anno_${nextId++}`,
+          pageId,
+          type: "markup",
+          markupKind,
+          x, y, w, h,
+          rotation: 0,
+          color: drawOpts.color,
+          opacity: drawOpts.opacity,
+          strokeWidth: Math.max(1.5, Math.min(drawOpts.strokeWidth, 8)),
+          rects: [{ rx: 0, ry: 0, rw: 1, rh: 1 }],
         };
       } else {
         obj = {
@@ -542,14 +930,14 @@ const AnnotationsEngine = (() => {
       setTool("select");
       renderPageAnnotations(slotEl, pageId);
       selectObject(obj.id);
-      hooks.onStateChanged();
+      notifyVisualChange();
     };
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   }
 
-  // ================= RESİM EKLEME (ADD IMAGE) =================
+  // Resim ekleme
   function addImageToPage(pageId, file) {
     const reader = new FileReader();
     reader.onload = () => {
@@ -581,6 +969,7 @@ const AnnotationsEngine = (() => {
           dataUrl,
         };
         annotations.push(obj);
+        bumpOverlayVersion();
         setTool("select");
         const slot = hooks.getPreviewStack()?.querySelector(`[data-page-id="${pageId}"]`);
         if (slot) renderPageAnnotations(slot, pageId);
@@ -601,13 +990,13 @@ const AnnotationsEngine = (() => {
       hooks.onBeforeMutate();
       obj.dataUrl = reader.result;
       rerenderObject(obj);
-      hooks.onStateChanged();
+      notifyVisualChange();
       hooks.showToast(tr("toastImgUpdated"), "success");
     };
     reader.readAsDataURL(file);
   }
 
-  // ================= SAYFA NESNELERİNİ RENDER ETME =================
+  // Sayfa nesnelerini çizme
   function rerenderAllPages() {
     const stack = hooks.getPreviewStack();
     if (!stack) return;
@@ -617,11 +1006,13 @@ const AnnotationsEngine = (() => {
     });
   }
 
-  function rerenderObject(obj) {
+  function rerenderObject(obj, markDirty = false) {
     const stack = hooks.getPreviewStack();
-    if (!stack) return;
-    const slot = stack.querySelector(`[data-page-id="${obj.pageId}"]`);
-    if (slot) renderPageAnnotations(slot, obj.pageId);
+    if (stack) {
+      const slot = stack.querySelector(`[data-page-id="${obj.pageId}"]`);
+      if (slot) renderPageAnnotations(slot, obj.pageId);
+    }
+    if (markDirty) notifyVisualChange();
   }
 
   function renderPageAnnotations(slotEl, pageId) {
@@ -634,13 +1025,19 @@ const AnnotationsEngine = (() => {
 
     list.forEach((obj) => {
       const el = document.createElement("div");
-      el.className = `anno-obj type-${obj.type}${obj.id === selectedId ? " selected" : ""}`;
+      const extraCls =
+        obj.type === "markup"
+          ? ` markup-${obj.markupKind}`
+          : obj.type === "draw" && obj.isHighlighter
+            ? " draw-highlighter"
+            : "";
+      el.className = `anno-obj type-${obj.type}${extraCls}${obj.id === selectedId ? " selected" : ""}`;
       el.dataset.annoId = obj.id;
       el.style.left = `${obj.x * 100}%`;
       el.style.top = `${obj.y * 100}%`;
       el.style.width = `${obj.w * 100}%`;
       el.style.height = `${obj.h * 100}%`;
-      el.style.transform = `rotate(${obj.rotation || 0}deg)`;
+      if (obj.rotation) el.style.transform = `rotate(${obj.rotation}deg)`;
 
       // İçerik oluştur
       if (obj.type === "text") {
@@ -656,10 +1053,12 @@ const AnnotationsEngine = (() => {
         textDiv.style.textAlign = obj.align || "left";
         textDiv.addEventListener("input", () => {
           obj.text = textDiv.innerText;
+          notifyVisualChange();
         });
         textDiv.addEventListener("blur", () => {
           el.classList.remove("editing-text");
           textDiv.contentEditable = "false";
+          notifyVisualChange();
         });
         el.appendChild(textDiv);
       } else if (obj.type === "draw") {
@@ -676,10 +1075,12 @@ const AnnotationsEngine = (() => {
           if (obj.shapeKind === "bubble") label.style.paddingBottom = "18%";
           label.addEventListener("input", () => {
             obj.text = label.innerText;
+            notifyVisualChange();
           });
           label.addEventListener("blur", () => {
             el.classList.remove("editing-text");
             label.contentEditable = "false";
+            notifyVisualChange();
           });
           el.appendChild(label);
         }
@@ -689,6 +1090,11 @@ const AnnotationsEngine = (() => {
         fill.style.backgroundColor = obj.fillColor || "#000000";
         fill.title = tr("propRedactHint");
         el.appendChild(fill);
+      } else if (obj.type === "markup") {
+        const layerRect = layer.getBoundingClientRect();
+        const pxW = (layerRect.width || 600) * obj.w;
+        const pxH = (layerRect.height || 840) * obj.h;
+        el.innerHTML = buildMarkupSvgMarkup(obj, pxW, pxH);
       } else if (obj.type === "image") {
         const img = document.createElement("img");
         img.className = "anno-img-el";
@@ -766,9 +1172,9 @@ const AnnotationsEngine = (() => {
     return `<svg class="anno-svg-wrap" viewBox="0 0 100 100" preserveAspectRatio="none" style="opacity:${op};">${body}</svg>`;
   }
 
-  // ================= TAŞIMA, BOYUTLANDIRMA, DÖNDÜRME & SATIR İÇİ METİN =================
+  // Taşıma, boyutlandırma, döndürme ve metin düzenleme
   function bindObjectInteractions(el, obj, layer, pageId) {
-    // Çift tıklama -> Metin veya Şekil içine yazma!
+    // Çift tıklama -> metin veya şekil içine yazma
     el.addEventListener("dblclick", (e) => {
       if (activeTool === "draw-eraser") return;
       e.stopPropagation();
@@ -816,6 +1222,7 @@ const AnnotationsEngine = (() => {
         const onUp = () => {
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
+          notifyVisualChange();
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
@@ -857,6 +1264,7 @@ const AnnotationsEngine = (() => {
         const onUp = () => {
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
+          notifyVisualChange();
         };
         window.addEventListener("mousemove", onMove);
         window.addEventListener("mouseup", onUp);
@@ -886,6 +1294,7 @@ const AnnotationsEngine = (() => {
       const onUp = () => {
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
+        if (moved) notifyVisualChange();
       };
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
@@ -899,7 +1308,7 @@ const AnnotationsEngine = (() => {
     editable.contentEditable = "true";
     editable.focus();
 
-    // Tüm metni seç (hemen üstüne yazılabilsin!)
+    // Tüm metni seç (hemen üstüne yazılabilsin).
     const range = document.createRange();
     range.selectNodeContents(editable);
     const sel = window.getSelection();
@@ -907,7 +1316,7 @@ const AnnotationsEngine = (() => {
     sel.addRange(range);
   }
 
-  // ================= SEÇİM VE BAĞLAMSAL ÖZELLİK ÇUBUĞU =================
+  // Seçim ve özellik çubuğu
   function selectObject(annoId, openTextImmediately = false) {
     selectedId = annoId;
     const stack = hooks.getPreviewStack();
@@ -959,8 +1368,10 @@ const AnnotationsEngine = (() => {
       x: Math.min(src.x + 0.03, 1 - src.w),
       y: Math.min(src.y + 0.03, 1 - src.h),
       points: src.points ? src.points.map((pt) => ({ ...pt })) : undefined,
+      rects: src.rects ? src.rects.map((r) => ({ ...r })) : undefined,
     };
     annotations.push(clone);
+    bumpOverlayVersion();
     rerenderObject(clone);
     selectObject(clone.id);
     hooks.onStateChanged();
@@ -972,6 +1383,7 @@ const AnnotationsEngine = (() => {
     hooks.onBeforeMutate();
     const pageId = annotations[idx].pageId;
     annotations.splice(idx, 1);
+    bumpOverlayVersion();
     if (selectedId === annoId) {
       selectedId = null;
       hidePropBar();
@@ -1057,35 +1469,35 @@ const AnnotationsEngine = (() => {
         if (obj.fontFamily === v) o.selected = true;
         sel.appendChild(o);
       });
-      sel.addEventListener("change", () => { obj.fontFamily = sel.value; rerenderObject(obj); });
+      sel.addEventListener("change", () => { obj.fontFamily = sel.value; rerenderObject(obj, true); });
       propBarEl.appendChild(sel);
 
-      addNumField(obj.fontSize, 8, 96, 2, tr("propFontSize"), (n) => { obj.fontSize = n; rerenderObject(obj); });
-      addColorSwatch(obj.color, tr("propTextColor"), (c) => { obj.color = c; rerenderObject(obj); });
+      addNumField(obj.fontSize, 8, 96, 2, tr("propFontSize"), (n) => { obj.fontSize = n; rerenderObject(obj, true); });
+      addColorSwatch(obj.color, tr("propTextColor"), (c) => { obj.color = c; rerenderObject(obj, true); });
 
       const bgCirc = addColorSwatch(
         obj.bgColor,
         tr("propBgColor"),
-        (c) => { obj.bgColor = c; rerenderObject(obj); },
+        (c) => { obj.bgColor = c; rerenderObject(obj, true); },
         obj.bgColor === "transparent"
       );
       bgCirc.parentElement.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         obj.bgColor = "transparent";
         bgCirc.classList.add("none-fill");
-        rerenderObject(obj);
+        rerenderObject(obj, true);
       });
 
       addSep();
       addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => {
         obj.opacity = n / 100;
-        rerenderObject(obj);
+        rerenderObject(obj, true);
       });
 
       const boldBtn = addActionBtn("<strong>B</strong>", tr("propBold"), obj.bold ? "active" : "", () => {
         obj.bold = !obj.bold;
         boldBtn.classList.toggle("active", obj.bold);
-        rerenderObject(obj);
+        rerenderObject(obj, true);
       });
 
       const aligns = ["left", "center", "right"];
@@ -1094,41 +1506,41 @@ const AnnotationsEngine = (() => {
         const next = aligns[(aligns.indexOf(obj.align || "left") + 1) % aligns.length];
         obj.align = next;
         alignBtn.innerHTML = alignIcons[next];
-        rerenderObject(obj);
+        rerenderObject(obj, true);
       });
     }
 
     // 2) DRAW ÖZELLİKLERİ
     else if (obj.type === "draw") {
-      addColorSwatch(obj.color, tr("propStrokeColor"), (c) => { obj.color = c; rerenderObject(obj); });
+      addColorSwatch(obj.color, tr("propStrokeColor"), (c) => { obj.color = c; rerenderObject(obj, true); });
       addSep();
-      addNumField(obj.strokeWidth, 1, 48, 1, tr("propStrokeWidth"), (n) => { obj.strokeWidth = n; rerenderObject(obj); });
+      addNumField(obj.strokeWidth, 1, 48, 1, tr("propStrokeWidth"), (n) => { obj.strokeWidth = n; rerenderObject(obj, true); });
       addSep();
-      addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => { obj.opacity = n / 100; rerenderObject(obj); });
+      addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => { obj.opacity = n / 100; rerenderObject(obj, true); });
     }
 
     // 3) SHAPE ÖZELLİKLERİ
     else if (obj.type === "shape") {
-      addColorSwatch(obj.strokeColor, tr("propStrokeColor"), (c) => { obj.strokeColor = c; rerenderObject(obj); });
+      addColorSwatch(obj.strokeColor, tr("propStrokeColor"), (c) => { obj.strokeColor = c; rerenderObject(obj, true); });
 
       if (obj.shapeKind === "rect" || obj.shapeKind === "circle" || obj.shapeKind === "bubble") {
         const fillCirc = addColorSwatch(
           obj.fillColor,
           tr("propFillColor"),
-          (c) => { obj.fillColor = c; rerenderObject(obj); },
+          (c) => { obj.fillColor = c; rerenderObject(obj, true); },
           !obj.fillColor || obj.fillColor === "transparent"
         );
         fillCirc.parentElement.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           obj.fillColor = "transparent";
           fillCirc.classList.add("none-fill");
-          rerenderObject(obj);
+          rerenderObject(obj, true);
         });
       }
 
       addSep();
-      addNumField(obj.strokeWidth, 1, 24, 1, tr("propStrokeWidth"), (n) => { obj.strokeWidth = n; rerenderObject(obj); });
-      addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => { obj.opacity = n / 100; rerenderObject(obj); });
+      addNumField(obj.strokeWidth, 1, 24, 1, tr("propStrokeWidth"), (n) => { obj.strokeWidth = n; rerenderObject(obj, true); });
+      addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => { obj.opacity = n / 100; rerenderObject(obj, true); });
 
       if (obj.shapeKind === "rect" || obj.shapeKind === "circle" || obj.shapeKind === "bubble") {
         addSep();
@@ -1139,14 +1551,14 @@ const AnnotationsEngine = (() => {
         const bBtn = addActionBtn("<strong>B</strong>", tr("propBold"), obj.bold ? "active" : "", () => {
           obj.bold = !obj.bold;
           bBtn.classList.toggle("active", obj.bold);
-          rerenderObject(obj);
+          rerenderObject(obj, true);
         });
       }
     }
 
     // 4) REDACT ÖZELLİKLERİ
     else if (obj.type === "redact") {
-      addColorSwatch(obj.fillColor || "#000000", tr("propRedactColor"), (c) => { obj.fillColor = c; rerenderObject(obj); });
+      addColorSwatch(obj.fillColor || "#000000", tr("propRedactColor"), (c) => { obj.fillColor = c; rerenderObject(obj, true); });
       const hint = document.createElement("span");
       hint.className = "ftb-hint";
       hint.textContent = tr("propRedactHint");
@@ -1155,7 +1567,7 @@ const AnnotationsEngine = (() => {
 
     // 5) IMAGE ÖZELLİKLERİ
     else if (obj.type === "image") {
-      addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => { obj.opacity = n / 100; rerenderObject(obj); });
+      addNumField(Math.round(obj.opacity * 100), 10, 100, 5, tr("propOpacity"), (n) => { obj.opacity = n / 100; rerenderObject(obj, true); });
       addSep();
       addActionBtn(`<span>${tr("propReplaceImg")}</span>`, tr("propReplaceImg"), "", () => {
         const inp = document.getElementById("overlayImageInput");
@@ -1167,13 +1579,53 @@ const AnnotationsEngine = (() => {
       });
     }
 
+    // 6) MARKUP ÖZELLİKLERİ (Vurgula / Altını Çiz / Üstünü Çiz / Dalgalı Çizgi)
+    else if (obj.type === "markup") {
+      const styleSel = document.createElement("select");
+      styleSel.className = "prop-select";
+      styleSel.title = tr("propMarkupStyle");
+      [
+        ["highlight", tr("markupHighlight")],
+        ["underline", tr("markupUnderline")],
+        ["strikethrough", tr("markupStrikethrough")],
+        ["squiggle", tr("markupSquiggle")],
+      ].forEach(([val, label]) => {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = label;
+        if (obj.markupKind === val) opt.selected = true;
+        styleSel.appendChild(opt);
+      });
+      styleSel.addEventListener("change", () => {
+        obj.markupKind = styleSel.value;
+        if (obj.markupKind === "highlight" && (obj.opacity ?? 1) > 0.85) obj.opacity = 0.38;
+        if (obj.markupKind !== "highlight") obj.opacity = 1.0;
+        rerenderObject(obj, true);
+        renderPropBar(obj);
+      });
+      propBarEl.appendChild(styleSel);
+      addColorSwatch(obj.color, tr("propStrokeColor"), (c) => { obj.color = c; rerenderObject(obj, true); });
+      addSep();
+      if (obj.markupKind === "highlight") {
+        addNumField(Math.round((obj.opacity ?? 0.38) * 100), 10, 90, 5, tr("propOpacity"), (n) => {
+          obj.opacity = n / 100;
+          rerenderObject(obj, true);
+        });
+      } else {
+        addNumField(obj.strokeWidth || 2, 1, 8, 0.5, tr("propStrokeWidth"), (n) => {
+          obj.strokeWidth = n;
+          rerenderObject(obj, true);
+        });
+      }
+    }
+
     // Ortak: Çoğalt & Sil
     addSep();
     addActionBtn(MINI_ICONS.dup, tr("actionDuplicate"), "", () => duplicateObject(obj.id));
     addActionBtn(MINI_ICONS.del, `${tr("actionDelete")} (Delete)`, "danger", () => deleteObject(obj.id));
   }
 
-  // ================= FİLİGRAN (WATERMARK) CANLI ÖNİZLEME =================
+  // Filigran canlı önizleme
   function shouldApplyWatermarkToPage(pageId) {
     if (!watermark.enabled) return false;
     if (watermark.type === "text" && !watermark.text.trim()) return false;
@@ -1243,43 +1695,108 @@ const AnnotationsEngine = (() => {
     return [[0.5, 0.5]];
   }
 
-  // ================= PDF EXPORT İÇİN 3x HIDPI ŞEFFAF PNG KATMANI =================
-  /**
-   * Bir sayfanın tüm düzenlemelerini (Text, Draw, Shape, Redact, Image) ve
-   * Filigranını 3x çözünürlüklü şeffaf bir PNG olarak üretir.
-   * Bu sayede Türkçe UTF-8 metin, konuşma balonları, çizimler ve filigranlar
-   * orijinal vektörel PDF üzerine birebir ve sıfır font hatasıyla işlenir!
-   */
-  async function renderOverlayPngBytesForPage(pageId, pageW, pageH) {
+  // Export ve mini önizleme katmanları
+  function isMultiplyAnnotation(obj) {
+    return (
+      (obj.type === "markup" && obj.markupKind === "highlight") ||
+      (obj.type === "draw" && Boolean(obj.isHighlighter))
+    );
+  }
+
+  function hasPageVisualEdits(pageId) {
+    if (shouldApplyWatermarkToPage(pageId)) return true;
+    return annotations.some((a) => a.pageId === pageId);
+  }
+
+  async function renderOverlayCanvasesForPage(pageId, pageW, pageH, scale) {
     const pageAnns = annotations.filter((a) => a.pageId === pageId);
     const hasWm = shouldApplyWatermarkToPage(pageId);
     if (pageAnns.length === 0 && !hasWm) return null;
 
-    // Belge önizlemesindeki kanonik A4 uzun kenar (841.89 pt) ölçeğiyle birebir eşleştir;
-    // böylece yüksek-DPI taranmış PDF'lerde de metin ve çizim boyutları ekrandakiyle aynı basılır!
+    const multiplyAnns = pageAnns.filter(isMultiplyAnnotation);
+    const normalAnns = pageAnns.filter((a) => !isMultiplyAnnotation(a));
+
+    // Belge önizlemesindeki A4 uzun kenar (841.89 pt) ölçeğiyle aynı tut.
     const refScale = Math.max(pageW, pageH) / 841.89;
     const logicalW = pageW / refScale;
     const logicalH = pageH / refScale;
+    const cw = Math.max(1, Math.round(logicalW * scale));
+    const ch = Math.max(1, Math.round(logicalH * scale));
 
-    const scale = 3; // ~216 DPI baskı kalitesi
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(logicalW * scale));
-    canvas.height = Math.max(1, Math.round(logicalH * scale));
-    const ctx = canvas.getContext("2d");
-    ctx.scale(scale, scale);
-
-    // 1) Önce Filigran (metin ve şekillerin altında kalır)
-    if (hasWm) {
-      await drawWatermarkOnCanvas(ctx, logicalW, logicalH);
+    let mulCanvas = null;
+    if (multiplyAnns.length > 0) {
+      mulCanvas = document.createElement("canvas");
+      mulCanvas.width = cw;
+      mulCanvas.height = ch;
+      const mctx = mulCanvas.getContext("2d");
+      // Beyaz taban = Multiply harmanlama modu için etkisiz birim eleman (1,1,1)
+      mctx.fillStyle = "#ffffff";
+      mctx.fillRect(0, 0, cw, ch);
+      mctx.scale(scale, scale);
+      for (const obj of multiplyAnns) {
+        await drawAnnotationOnCanvas(mctx, obj, logicalW, logicalH);
+      }
     }
 
-    // 2) Ardından tüm kullanıcı eklemeleri
-    for (const obj of pageAnns) {
-      await drawAnnotationOnCanvas(ctx, obj, logicalW, logicalH);
+    let normCanvas = null;
+    if (normalAnns.length > 0 || hasWm) {
+      normCanvas = document.createElement("canvas");
+      normCanvas.width = cw;
+      normCanvas.height = ch;
+      const nctx = normCanvas.getContext("2d");
+      nctx.scale(scale, scale);
+      if (hasWm) {
+        await drawWatermarkOnCanvas(nctx, logicalW, logicalH);
+      }
+      for (const obj of normalAnns) {
+        await drawAnnotationOnCanvas(nctx, obj, logicalW, logicalH);
+      }
     }
 
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-    return new Uint8Array(await blob.arrayBuffer());
+    return { normCanvas, mulCanvas };
+  }
+
+  /**
+   * PDF İndirme / Yazdırma için 3x HiDPI katman çifti üretir:
+   * - multiplyBytes: Vurgulamalar (PDF'e BlendMode.Multiply ile gömülür -> siyah metin net kalır).
+   * - normalBytes  : Metin, çizgi, şekil, karalama, resim, filigran (şeffaf PNG)
+   */
+  async function renderOverlayPngBytesForPage(pageId, pageW, pageH) {
+    const res = await renderOverlayCanvasesForPage(pageId, pageW, pageH, 3);
+    if (!res) return null;
+
+    let multiplyBytes = null;
+    if (res.mulCanvas) {
+      const mb = await new Promise((resolve) => res.mulCanvas.toBlob(resolve, "image/png"));
+      multiplyBytes = new Uint8Array(await mb.arrayBuffer());
+    }
+
+    let normalBytes = null;
+    if (res.normCanvas) {
+      const nb = await new Promise((resolve) => res.normCanvas.toBlob(resolve, "image/png"));
+      normalBytes = new Uint8Array(await nb.arrayBuffer());
+    }
+
+    return { multiplyBytes, normalBytes };
+  }
+
+  /**
+   * Izgara (Grid) ve Sol Küçük Resim (Sidebar) kartları için önbellekli mini katman Data URL'leri.
+   */
+  async function renderMiniOverlayDataUrls(pageId, pageW, pageH) {
+    if (!hasPageVisualEdits(pageId)) return null;
+    const key = `${pageId}_${overlayVersion}_${Math.round(pageW)}x${Math.round(pageH)}`;
+    if (miniOverlayCache.has(key)) return miniOverlayCache.get(key);
+
+    const res = await renderOverlayCanvasesForPage(pageId, pageW, pageH, 0.55);
+    if (!res) return null;
+
+    const out = {
+      multiplyUrl: res.mulCanvas ? res.mulCanvas.toDataURL("image/png") : null,
+      normalUrl: res.normCanvas ? res.normCanvas.toDataURL("image/png") : null,
+    };
+    miniOverlayCache.set(key, out);
+    return out;
   }
 
   function loadImageEl(src) {
@@ -1334,7 +1851,7 @@ const AnnotationsEngine = (() => {
     ctx.globalAlpha = obj.opacity ?? 1;
 
     if (obj.type === "redact") {
-      // Export sırasında tam opak siyah/seçili renk!
+      // Export sırasında tam opak siyah/seçili renk.
       ctx.globalAlpha = 1;
       ctx.fillStyle = obj.fillColor || "#000000";
       ctx.fillRect(0, 0, bw, bh);
@@ -1361,6 +1878,61 @@ const AnnotationsEngine = (() => {
         ctx.fillRect(0, 0, bw, bh);
       }
       drawWrappedText(ctx, obj.text || "", 4, 4, bw - 8, obj.fontSize, obj.fontFamily, obj.bold, obj.color, obj.align || "left");
+    } else if (obj.type === "markup") {
+      const rects = obj.rects && obj.rects.length ? obj.rects : [{ rx: 0, ry: 0, rw: 1, rh: 1 }];
+      const color = obj.color || (obj.markupKind === "highlight" ? "#facc15" : "#e5322d");
+      const sw = Math.max(1.4, obj.strokeWidth || 2);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (obj.markupKind === "highlight") {
+        ctx.globalCompositeOperation = "multiply";
+        ctx.globalAlpha = obj.opacity ?? 0.38;
+      } else {
+        ctx.globalAlpha = 1;
+      }
+      rects.forEach((r) => {
+        const rx = r.rx * bw;
+        const ry = r.ry * bh;
+        const rw = Math.max(2, r.rw * bw);
+        const rh = Math.max(2, r.rh * bh);
+        if (obj.markupKind === "highlight") {
+          ctx.fillRect(rx, ry, rw, rh);
+        } else if (obj.markupKind === "underline") {
+          const y = ry + rh * 0.94;
+          ctx.lineWidth = sw;
+          ctx.beginPath();
+          ctx.moveTo(rx, y);
+          ctx.lineTo(rx + rw, y);
+          ctx.stroke();
+        } else if (obj.markupKind === "strikethrough") {
+          const y = ry + rh * 0.52;
+          ctx.lineWidth = sw;
+          ctx.beginPath();
+          ctx.moveTo(rx, y);
+          ctx.lineTo(rx + rw, y);
+          ctx.stroke();
+        } else {
+          // squiggle
+          const baseY = ry + rh * 0.92;
+          const amp = Math.max(1.6, Math.min(2.8, sw * 1.15));
+          const step = 4.2;
+          ctx.lineWidth = Math.max(1.2, sw * 0.78);
+          ctx.beginPath();
+          ctx.moveTo(rx, baseY);
+          let cx = rx;
+          let up = true;
+          while (cx < rx + rw) {
+            const nx = Math.min(cx + step, rx + rw);
+            const mx = (cx + nx) / 2;
+            ctx.quadraticCurveTo(mx, baseY + (up ? -amp : amp), nx, baseY);
+            cx = nx;
+            up = !up;
+          }
+          ctx.stroke();
+        }
+      });
     } else if (obj.type === "shape") {
       drawShapeGeometry(ctx, obj, bw, bh);
       if (obj.text && (obj.shapeKind === "rect" || obj.shapeKind === "circle" || obj.shapeKind === "bubble")) {
@@ -1479,6 +2051,7 @@ const AnnotationsEngine = (() => {
     setWatermarkConfig,
     setTool,
     getTool,
+    syncLayerCursors,
     updateDrawOptions,
     getDrawOptions,
     attachToPageSlot,
@@ -1490,6 +2063,8 @@ const AnnotationsEngine = (() => {
     deleteObject,
     addImageToPage,
     replaceImageOnSelected,
+    hasPageVisualEdits,
+    renderMiniOverlayDataUrls,
     renderOverlayPngBytesForPage,
   };
 })();

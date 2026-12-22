@@ -1,9 +1,11 @@
 /**
- * TinyPDF — PDF & Görsel İşleme Motoru (pdfHandler.js)
- * ----------------------------------------------------
- * PDF.js ile yüksek çözünürlüklü render (Canvas),
- * PDF-lib ile tarayıcı içi birleştirme, döndürme, kopyalama,
- * boş sayfa ekleme ve Resim -> PDF dönüştürme işlemlerini yönetir.
+ * TinyPDF LITE — PDF ve Görsel İşleme Motoru (pdfHandler.js)
+ * ----------------------------------------------------------
+ * - PDF.js: Sayfaları yüksek DPI Canvas olarak çizer ve seçilebilir TextLayer üretir.
+ * - PDF-lib: Sayfa birleştirme, döndürme, kopyalama, boş sayfa ekleme ve düzenleme
+ *   katmanlarını (vurgulama için BlendMode.Multiply dahil) tarayıcı içinde derler.
+ * - Yedekler: Yerel sunucu kapalıysa temel DOCX/XLSX/PPTX dönüştürme ve Object Stream
+ *   PDF sıkıştırma işlemlerini doğrudan tarayıcıda çalıştırır.
  */
 
 const PdfHandler = (() => {
@@ -118,7 +120,7 @@ const PdfHandler = (() => {
   /**
    * PDF baytlarını PDF.js ile yükler.
    * ÖNEMLİ: pdfBytes.slice() ile kopya veriyoruz; çünkü PDF.js worker'a gönderdiği
-   * ArrayBuffer'ı detach eder. Orijinal pdfBytes daha sonra PDF-lib export için lazım!
+   * ArrayBuffer'ı detach eder. Orijinal pdfBytes daha sonra PDF-lib export için gerekli.
    */
   async function loadPdfJsDocument(pdfBytes) {
     const loadingTask = window.pdfjsLib.getDocument({ data: pdfBytes.slice() });
@@ -192,7 +194,7 @@ const PdfHandler = (() => {
       return await convertPptxInBrowser(arrayBuffer);
     } else {
       throw new Error(
-        `${ext.toUpperCase()} formatı için lütfen Baslat_Windows.bat / Baslat_Mac.command / baslat_linux.sh ile uygulamayı başlatın.`
+        `${ext.toUpperCase()} formatı için lütfen Start_Windows.bat / Start_Mac.command / Start_linux.sh ile uygulamayı başlatın.`
       );
     }
 
@@ -466,7 +468,7 @@ const PdfHandler = (() => {
    * ve (varsa) sayfa üzeri düzenleme/filigran katmanlarını PDF-lib ile derler.
    */
   async function buildFinalPdf(pagesList, sourceDocsMap, renderOverlayPngForPage = null) {
-    const { PDFDocument, degrees } = window.PDFLib;
+    const { PDFDocument, degrees, BlendMode } = window.PDFLib;
     const outputPdf = await PDFDocument.create();
 
     // Aynı kaynak PDF'ten gelen sayfaları tek toplu copyPages() çağrısıyla kopyala:
@@ -526,47 +528,56 @@ const PdfHandler = (() => {
         targetPage = outputPdf.addPage(copiedPage);
       }
 
-      // Kullanıcının çizdiği metin/şekil/çizim/karalama/resim/filigran varsa yüksek DPI şeffaf PNG olarak göm
+      // Kullanıcının çizdiği metin/şekil/çizim/karalama/resim/filigran/vurgulama varsa
+      // Multiply (vurgulama) ve Normal katmanlarını doğru harmanlama moduyla göm
       if (renderOverlayPngForPage) {
         const { width: rawW, height: rawH } = targetPage.getSize();
         const isPreRotatedSideways = existingAngle === 90 || existingAngle === 270;
         const visualW = isPreRotatedSideways ? rawH : rawW;
         const visualH = isPreRotatedSideways ? rawW : rawH;
 
-        const pngBytes = await renderOverlayPngForPage(pageItem.id, visualW, visualH);
-        if (pngBytes) {
-          const embeddedOverlay = await outputPdf.embedPng(pngBytes);
+        const overlayResult = await renderOverlayPngForPage(pageItem.id, visualW, visualH);
+        const drawFullPageOverlay = (embeddedOverlay, blendMode) => {
+          const opts = {
+            x: 0,
+            y: 0,
+            width: rawW,
+            height: rawH,
+          };
           if (existingAngle === 90) {
-            targetPage.drawImage(embeddedOverlay, {
-              x: 0,
-              y: rawH,
-              width: visualW,
-              height: visualH,
-              rotate: degrees(-90),
-            });
+            opts.x = 0;
+            opts.y = rawH;
+            opts.width = visualW;
+            opts.height = visualH;
+            opts.rotate = degrees(-90);
           } else if (existingAngle === 180) {
-            targetPage.drawImage(embeddedOverlay, {
-              x: rawW,
-              y: rawH,
-              width: visualW,
-              height: visualH,
-              rotate: degrees(180),
-            });
+            opts.x = rawW;
+            opts.y = rawH;
+            opts.width = visualW;
+            opts.height = visualH;
+            opts.rotate = degrees(180);
           } else if (existingAngle === 270) {
-            targetPage.drawImage(embeddedOverlay, {
-              x: rawW,
-              y: 0,
-              width: visualW,
-              height: visualH,
-              rotate: degrees(90),
-            });
-          } else {
-            targetPage.drawImage(embeddedOverlay, {
-              x: 0,
-              y: 0,
-              width: rawW,
-              height: rawH,
-            });
+            opts.x = rawW;
+            opts.y = 0;
+            opts.width = visualW;
+            opts.height = visualH;
+            opts.rotate = degrees(90);
+          }
+          if (blendMode) opts.blendMode = blendMode;
+          targetPage.drawImage(embeddedOverlay, opts);
+        };
+
+        if (overlayResult instanceof Uint8Array) {
+          const embeddedOverlay = await outputPdf.embedPng(overlayResult);
+          drawFullPageOverlay(embeddedOverlay, null);
+        } else if (overlayResult) {
+          if (overlayResult.multiplyBytes) {
+            const mulOverlay = await outputPdf.embedPng(overlayResult.multiplyBytes);
+            drawFullPageOverlay(mulOverlay, BlendMode ? BlendMode.Multiply : null);
+          }
+          if (overlayResult.normalBytes) {
+            const normOverlay = await outputPdf.embedPng(overlayResult.normalBytes);
+            drawFullPageOverlay(normOverlay, null);
           }
         }
       }
@@ -756,6 +767,25 @@ const PdfHandler = (() => {
     return await pdfDoc.save();
   }
 
+  /**
+   * Yerel sunucu kapalıyken tarayıcı içinde temel yapısal sıkıştırma (Object Streams).
+   * Daha küçük çıktı vermezse orijinal baytları korur.
+   */
+  async function compressPdfInBrowser(pdfBytes) {
+    try {
+      const pdfDoc = await window.PDFLib.PDFDocument.load(pdfBytes, {
+        ignoreEncryption: true,
+      });
+      const outBytes = await pdfDoc.save({
+        useObjectStreams: true,
+        addDefaultPage: false,
+      });
+      return outBytes.length < pdfBytes.length ? outBytes : pdfBytes;
+    } catch (_) {
+      return pdfBytes;
+    }
+  }
+
   return {
     classifyFile,
     canConvertOfficeInBrowser,
@@ -767,6 +797,7 @@ const PdfHandler = (() => {
     extractPageText,
     getPageBaseDimensions,
     buildFinalPdf,
+    compressPdfInBrowser,
     createSamplePdfBytes,
   };
 })();

@@ -9,9 +9,9 @@ Bu script herhangi bir işletim sisteminde tek başına şunları otomatik yapar
   4. Sunucu hazır olur olmaz varsayılan web tarayıcınızı otomatik açar.
 
 Kullanım:
-  - Windows : Baslat_Windows.bat dosyasına çift tıklayın (veya: python start.py)
-  - macOS   : Baslat_Mac.command dosyasına çift tıklayın (veya: python3 start.py)
-  - Linux   : ./baslat_linux.sh çalıştırın (veya: python3 start.py)
+  - Windows : Start_Windows.bat dosyasına çift tıklayın (veya: python start.py)
+  - macOS   : Start_Mac.command dosyasına çift tıklayın (veya: python3 start.py)
+  - Linux   : ./Start_linux.sh çalıştırın (veya: python3 start.py)
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ def get_venv_python() -> Path:
     return VENV_DIR / "bin" / "python"
 
 
+# Sanal ortam yoksa oluşturur, eksik Python paketlerini tek seferde kurar.
 def ensure_venv_and_deps() -> Path:
     venv_py = get_venv_python()
 
@@ -64,6 +65,7 @@ def ensure_venv_and_deps() -> Path:
     return venv_py
 
 
+# Tercih edilen port doluysa işletim sisteminden boş bir yerel port ister.
 def find_free_port(preferred: int = 8000) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         if s.connect_ex(("127.0.0.1", preferred)) != 0:
@@ -73,6 +75,7 @@ def find_free_port(preferred: int = 8000) -> int:
         return int(s.getsockname()[1])
 
 
+# Sunucu bağlantıları kabul etmeye başladığında varsayılan tarayıcıyı açar.
 def open_browser_when_ready(port: int) -> None:
     url = f"http://127.0.0.1:{port}"
     deadline = time.time() + 15.0

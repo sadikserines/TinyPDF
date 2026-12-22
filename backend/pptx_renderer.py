@@ -1,8 +1,8 @@
 """
-TinyPDF LITE — Yüksek Doğruluklu Çok Platformlu PPTX -> PDF Çizim Motoru
-------------------------------------------------------------------------
-Harici Office / LibreOffice / tarayıcı olmadan, saf Python (PyMuPDF + Pillow) ile
-PowerPoint, Canva ve Google Slides .pptx dosyalarını birebir görsel sadakatle PDF'e çevirir.
+TinyPDF LITE — Saf Python PPTX -> PDF Çizim Motoru
+--------------------------------------------------
+Harici Office, LibreOffice veya tarayıcı olmadan PyMuPDF ve Pillow ile
+PowerPoint, Canva ve Google Slides .pptx dosyalarını görsel düzenini koruyarak PDF'e çevirir.
 
 Desteklenen OOXML / DrawingML özellikleri:
   - Slayt, Düzen (Layout) ve Asıl (Master) arka planları (düz renk, resim, gradyan)
@@ -48,10 +48,7 @@ PRESET_COLORS: dict[str, str] = {
 }
 
 
-# =========================================================
-# 2B AFİN DÖNÜŞÜM MATRİSLERİ: (a, b, c, d, tx, ty)
-# (x, y) -> (a*x + c*y + tx, b*x + d*y + ty)
-# =========================================================
+# 2B afin dönüşüm matrisleri: (a, b, c, d, tx, ty) -> (a*x + c*y + tx, b*x + d*y + ty)
 Mat2D = tuple[float, float, float, float, float, float]
 MAT_IDENTITY: Mat2D = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
@@ -166,9 +163,7 @@ def _shape_local_to_parent(ox: float, oy: float, w: float, h: float, rot_deg: fl
     return mat_mul(m, mat_translate(-w / 2.0, -h / 2.0))
 
 
-# =========================================================
-# RENK & TEMA ÇÖZÜMLEYİCİ
-# =========================================================
+# Renk ve tema çözümleyici
 def _hex_to_rgb(hex_str: str) -> tuple[float, float, float]:
     s = hex_str.strip().lstrip("#")
     if len(s) != 6:
@@ -262,9 +257,7 @@ def _load_theme_colors(zf: zipfile.ZipFile) -> dict[str, tuple[float, float, flo
     return colors
 
 
-# =========================================================
-# GÖMÜLÜ & SİSTEM FONT YÖNETİCİSİ
-# =========================================================
+# Gömülü ve sistem font yöneticisi
 class FontManager:
     """PPTX içindeki gömülü fontları (EOT / TTF) çıkarır ve sistem UTF-8 yedeklerini yönetir."""
 
@@ -406,7 +399,7 @@ class FontManager:
         tf_low = (typeface or "").strip().lower()
         variant = "boldItalic" if (bold and italic) else "bold" if bold else "italic" if italic else "regular"
 
-        # 1) PPTX içine gömülü gerçek fontu dene (tüm Türkçe glifleri kapsıyorsa!)
+        # 1) PPTX içine gömülü gerçek fontu dene (Türkçe glifleri kapsıyorsa).
         for key in (f"{tf_low}|{variant}", tf_low):
             if key in self._embedded:
                 tag, fobj, buf = self._embedded[key]
@@ -449,9 +442,7 @@ class FontManager:
         reg.add(tag)
 
 
-# =========================================================
-# GEOMETRİ & YOL (PATH) ÇÖZÜMLEYİCİ
-# =========================================================
+# Geometri ve path çözümleyici
 PathCmd = tuple  # ('M', x, y) | ('L', x, y) | ('C', x1, y1, x2, y2, x3, y3) | ('Q', x1, y1, x2, y2) | ('Z',)
 
 
@@ -712,9 +703,7 @@ def _rasterize_polys_mask(
     return mask.resize((tile_w, tile_h), Image.Resampling.LANCZOS)
 
 
-# =========================================================
-# İLİŞKİ & MEDYA YÜKLEYİCİ
-# =========================================================
+# İlişki ve medya yükleyici
 def _parse_part_rels(zf: zipfile.ZipFile, part_path: str) -> dict[str, str]:
     p = Path(part_path)
     rels_path = f"{p.parent.as_posix()}/_rels/{p.name}.rels"
@@ -810,7 +799,7 @@ class SlideRenderer:
 
         return (img, alpha_mod)
 
-    # ================= DOLGU & KENARLIK ÇİZİMİ =================
+    # Dolgu ve kenarlık çizimi
     def _draw_blip_fill(
         self,
         page: pymupdf.Page,
@@ -843,7 +832,7 @@ class SlideRenderer:
         sr = _attr_float(src_rect, "r") / 100000.0
         sb = _attr_float(src_rect, "b") / 100000.0
 
-        # stretch/fillRect (hedef pencere konumlandırma — Canva kırpmalarının kalbi!)
+        # stretch/fillRect (hedef pencere konumlandırma)
         stretch = _find_child(blip_fill, "stretch")
         fill_rect = _find_child(stretch, "fillRect") if stretch is not None else None
         fl = _attr_float(fill_rect, "l") / 100000.0
@@ -889,7 +878,7 @@ class SlideRenderer:
             resample=resample_mode,
         )
 
-        # Şekil poligon maskesi + alphaModFix (tam dikdörtgende hızlı yol!)
+        # Şekil poligon maskesi ve alphaModFix (tam dikdörtgende hızlı yol).
         is_full_rect = _is_full_aabb_rect(polys, ax0, ay0, ax1, ay1)
         orig_alpha = warped.getchannel("A")
         if is_full_rect:
@@ -1084,7 +1073,7 @@ class SlideRenderer:
         )
         sh.commit(overlay=True)
 
-    # ================= ARKA PLAN ÇİZİMİ =================
+    # Arka plan çizimi
     def _draw_background(self, page: pymupdf.Page, slide_root: ET.Element, rels: dict[str, str]) -> bool:
         c_sld = _find_child(slide_root, "cSld")
         bg = _find_child(c_sld, "bg")
@@ -1124,7 +1113,7 @@ class SlideRenderer:
                 return True
         return False
 
-    # ================= METİN KUTUSU ÇİZİMİ (SEÇİLEBİLİR UTF-8) =================
+    # Metin kutusu çizimi (seçilebilir UTF-8)
     def _draw_text_body(
         self,
         page: pymupdf.Page,
@@ -1337,7 +1326,7 @@ class SlideRenderer:
             # Satır taban çizgisi (ascender oranıyla dengeli yerleşim)
             baseline_y = y_cursor + max(max_sz * 0.86, (lh + max_sz * 0.72) * 0.5)
 
-            # Aynı stildeki bitişik parçaları tek insert_text çağrısında birleştir (seçilebilirlik daha akıcı!)
+            # Aynı stildeki bitişik parçaları tek insert_text çağrısında birleştir.
             merged: list[tuple[str, str, float, tuple[float, float, float], float, float]] = []
             for tok, ftag, _fobj, sz, rgb, al, spc_pt, tw in segs:
                 if (
@@ -1394,7 +1383,7 @@ class SlideRenderer:
                     return f_el.attrib["typeface"]
         return ""
 
-    # ================= TABLO ÇİZİMİ (<a:tbl>) =================
+    # Tablo çizimi (<a:tbl>)
     def _draw_table(self, page: pymupdf.Page, tbl: ET.Element, w: float, h: float, m_shape: Mat2D) -> None:
         grid = _find_child(tbl, "tblGrid")
         col_ws = [_attr_float(c, "w", 914400.0) * EMU_TO_PT for c in _find_children(grid, "gridCol")]
@@ -1445,7 +1434,7 @@ class SlideRenderer:
                 x += cw
             y += rh
 
-    # ================= ÖZYİNELEMELİ ŞEKİL AĞACI GEZİNİMİ =================
+    # Özyinelemeli şekil ağacı gezinimi
     def _render_sp_tree(self, page: pymupdf.Page, sp_tree: ET.Element | None, rels: dict[str, str], parent_mat: Mat2D, skip_placeholders: bool = False) -> None:
         if sp_tree is None:
             return
@@ -1563,7 +1552,7 @@ class SlideRenderer:
                 self._draw_table(page, el, w, h, m_shape)
                 break
 
-    # ================= TEK SLAYTI RENDER ETME =================
+    # Tek slaytı render etme
     def render_slide(self, page: pymupdf.Page, slide_path: str) -> None:
         slide_root = ET.fromstring(self.zf.read(slide_path))
         slide_rels = _parse_part_rels(self.zf, slide_path)
@@ -1594,14 +1583,12 @@ class SlideRenderer:
                 c_sld = _find_child(layout_root, "cSld")
                 self._render_sp_tree(page, _find_child(c_sld, "spTree"), layout_rels, MAT_IDENTITY, skip_placeholders=True)
 
-        # 3) Slaydın kendi şekilleri (birebir Z-sırasında!)
+        # 3) Slaydın kendi şekilleri (Z-sırasıyla)
         c_sld = _find_child(slide_root, "cSld")
         self._render_sp_tree(page, _find_child(c_sld, "spTree"), slide_rels, MAT_IDENTITY, skip_placeholders=False)
 
 
-# =========================================================
-# DIŞA AÇIK ANA FONKSİYON
-# =========================================================
+# Dışa açık ana fonksiyon
 def render_pptx_to_pdf(file_bytes: bytes) -> bytes:
     """Bir .pptx dosyasını tam görsel doğrulukla çok sayfalı PDF baytlarına dönüştürür."""
     with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
@@ -1612,7 +1599,7 @@ def render_pptx_to_pdf(file_bytes: bytes) -> bytes:
         slide_w = max(360.0, _attr_float(sld_sz, "cx", 9144000.0) * EMU_TO_PT)
         slide_h = max(240.0, _attr_float(sld_sz, "cy", 6858000.0) * EMU_TO_PT)
 
-        # Slayt sırasını presentation.xml <p:sldIdLst> üzerinden al (r:id niteliği!)
+        # Slayt sırasını presentation.xml <p:sldIdLst> üzerinden al (r:id niteliği)
         slide_paths: list[str] = []
         sld_id_lst = _find_child(pres_root, "sldIdLst")
         if sld_id_lst is not None:
@@ -1648,8 +1635,8 @@ def render_pptx_to_pdf(file_bytes: bytes) -> bytes:
             except Exception:
                 pass
 
-            # Canva (1440x810 pt) veya geniş PowerPoint (960x540 pt) slaytlarını en-boy oranını
-            # HİÇ BOZMADAN (kırpma/sıkıştırma/beyaz bant olmadan) A4 uzun kenarına (841.89 pt) ölçekle.
+            # Geniş slaytları (ör. 1440x810 pt veya 960x540 pt) en-boy oranını koruyarak
+            # A4 uzun kenarına (841.89 pt) ölçekliyoruz; kırpma veya beyaz kenarlık oluşmaz.
             target_long_edge = 841.89
             if max(slide_w, slide_h) > target_long_edge + 0.5:
                 scale = target_long_edge / max(slide_w, slide_h)

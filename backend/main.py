@@ -1,16 +1,16 @@
 """
-TinyPDF Lite — Çok Platformlu (Windows / macOS / Linux) Yerel Office -> PDF API
--------------------------------------------------------------------------------
-Hiçbir ek program kurulu olmasa bile (LibreOffice veya MS Office olmadan!) tüm
-Office dosyalarını (.doc, .docx, .xls, .xlsx, .csv, .ppt, .pptx, .odt, .ods, .odp, .rtf)
-uyarı vermeden yerel olarak PDF'e dönüştürür ve geçici dosyaları anında siler.
+TinyPDF LITE v1.1 — Yerel Office -> PDF Dönüştürme ve PDF Sıkıştırma API
+--------------------------------------------------------------------------
+Bu yerel FastAPI servisi iki temel işi buluta dosya göndermeden bilgisayarınızda yapar:
+  - POST /api/convert  : Office belgelerini (.doc/.docx/.xls/.xlsx/.csv/.ppt/.pptx/
+                         .odt/.ods/.odp/.rtf) PDF'e çevirip geçici dosyaları anında siler.
+  - POST /api/compress : PDF boyutunu görüntü kalitesini ve kullanıcı düzenlemelerini
+                         (şeffaf PNG katmanları, vurgulama katmanı, dönüşler) koruyarak azaltır.
 
-Dönüştürme Öncelik Sırası (Otomatik):
-  1) LibreOffice Headless (kuruluysa — Windows / macOS / Linux, birebir düzen)
-  2) Windows MS Office COM otomasyonu (Windows'ta MS Word/Excel/PowerPoint kuruluysa)
-     veya macOS yerleşik `textutil` aracı (.doc / .rtf / .odt için)
-  3) Gömülü Saf Python Motoru (PyMuPDF + Pillow + python-docx + openpyxl + pptx_renderer):
-     Harici bir Office programı kurulu olmasa da tüm platformlarda çalışır.
+Office dönüştürme öncelik sırası:
+  1) LibreOffice Headless (kuruluysa)
+  2) Windows MS Office COM otomasyonu (kuruluysa)
+  3) Gömülü saf Python motoru (PyMuPDF + Pillow + python-docx + openpyxl + pptx_renderer)
 """
 
 from __future__ import annotations
@@ -43,11 +43,12 @@ ALLOWED_EXTENSIONS = {
 }
 
 MAX_FILE_SIZE = 60 * 1024 * 1024  # 60 MB
+MAX_COMPRESS_SIZE = 100 * 1024 * 1024  # 100 MB
 
 app = FastAPI(
     title="TinyPDF Lite Local API",
     description="Zero-Cloud Çok Platformlu Office -> PDF dönüştürme servisi",
-    version="1.2.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
@@ -56,13 +57,11 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition", "X-Conversion-Engine"],
+    expose_headers=["Content-Disposition", "X-Conversion-Engine", "X-Original-Size", "X-Compressed-Size"],
 )
 
 
-# =========================================================
-# SİSTEM MOTORLARINI OTOMATİK ALGILAMA
-# =========================================================
+# Sistem dönüştürücülerini algılama
 def find_libreoffice() -> str | None:
     env_path = os.environ.get("LIBREOFFICE_PATH")
     if env_path and Path(env_path).exists():
@@ -117,9 +116,7 @@ def _find_utf8_font() -> str | None:
     return None
 
 
-# =========================================================
-# 1. MOTOR: LIBREOFFICE HEADLESS
-# =========================================================
+# 1. Motor: LibreOffice Headless
 def _try_libreoffice(in_file: Path, out_dir: Path, profile_dir: Path) -> bytes | None:
     soffice = find_libreoffice()
     if not soffice:
@@ -146,9 +143,7 @@ def _try_libreoffice(in_file: Path, out_dir: Path, profile_dir: Path) -> bytes |
     return None
 
 
-# =========================================================
-# 2. MOTOR: WINDOWS MS OFFICE COM & MACOS TEXTUTIL
-# =========================================================
+# 2. Motor: Windows MS Office COM ve macOS textutil
 def _try_windows_ms_office(in_file: Path, out_pdf: Path, ext: str) -> bytes | None:
     if platform.system() != "Windows":
         return None
@@ -214,9 +209,7 @@ def _try_macos_textutil_to_text(in_file: Path, ext: str) -> str | None:
     return None
 
 
-# =========================================================
-# 3. MOTOR: GÖMÜLÜ SAF PYTHON (MULTI-PLATFORM — SIFIR KURULUM!)
-# =========================================================
+# 3. Motor: Gömülü saf Python dönüştürücü
 def _render_html_blocks_to_pdf(html_body: str, landscape: bool = False) -> bytes:
     """
     PyMuPDF Story API kullanarak temiz HTML'i otomatik sayfalama ve
@@ -407,7 +400,7 @@ def _extract_legacy_binary_office_text(file_bytes: bytes) -> str:
     """
     chunks: list[str] = []
 
-    # 1) UTF-16LE metin bloklarını yakala (Word 97-2003 ve PowerPoint 97-2003 ana metni!)
+    # 1) UTF-16LE metin bloklarını yakala (Word/PowerPoint 97-2003 metni)
     utf16_pattern = re.compile(rb"(?:[\x20-\x7e\xc0-\xff]\x00|\x1e\x01|\x1f\x01|\x30\x01|\x31\x01|\x5e\x01|\x5f\x01){6,}")
     for match in utf16_pattern.finditer(file_bytes):
         try:
@@ -474,9 +467,203 @@ def _convert_with_python_fallback(file_bytes: bytes, in_file: Path, ext: str) ->
     return _render_html_blocks_to_pdf(paras or "<p>(Boş belge)</p>", landscape=(ext in (".ppt", ".xls")))
 
 
-# =========================================================
-# REST UÇ NOKTALARI
-# =========================================================
+# Akıllı PDF sıkıştırma
+def _smart_compress_pdf(pdf_bytes: bytes) -> bytes:
+    """
+    PDF boyutunu görsel kaliteyi ve kullanıcı düzenlemelerini (şeffaf PNG katmanları,
+    filigranlar, döndürmeler) bozmadan olabildiğince azaltır.
+    """
+    import pymupdf
+    from PIL import Image
+
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        # A) Gereksiz meta verileri, küçük resimleri ve XML meta verilerini temizle
+        try:
+            doc.scrub(
+                metadata=True,
+                xml_metadata=True,
+                thumbnails=True,
+                embedded_files=False,
+                attached_files=False,
+                clean_pages=False,
+                redact_images=0,
+                remove_links=False,
+                reset_fields=False,
+                reset_responses=False,
+            )
+        except Exception:
+            pass
+
+        # B) Gömülü yazı tiplerini sadece kullanılan gliflerle alt kümele (subset)
+        try:
+            doc.subset_fonts()
+        except Exception:
+            pass
+
+        # C) Alfa maskesi (SMask) olarak kullanılan xref'leri koru; asla bozma
+        smask_xrefs: set[int] = set()
+        for xref in range(1, doc.xref_length()):
+            try:
+                t, val = doc.xref_get_key(xref, "SMask")
+                if t == "xref":
+                    smask_xrefs.add(int(val.split()[0]))
+            except Exception:
+                pass
+
+        # D) Her görsel xref'i için sayfalarda fiilen kapladığı boyuta göre hedef piksel hesabı
+        # Geniş sunum slaytları (ör. 1440×810 pt) A4 uzun kenarına (842 pt) oranlanır
+        xref_max_req_px: dict[int, tuple[int, int]] = {}
+        target_dpi = 144.0
+        for page in doc:
+            pr = page.rect
+            page_long = max(pr.width, pr.height, 1.0)
+            norm = min(1.0, 842.0 / page_long)
+            for info in page.get_image_info(xrefs=True):
+                xref = info.get("xref", 0)
+                if not xref:
+                    continue
+                bbox = info.get("bbox")
+                if not bbox:
+                    continue
+                w_pt = max(1.0, abs(bbox[2] - bbox[0]) * norm)
+                h_pt = max(1.0, abs(bbox[3] - bbox[1]) * norm)
+                req_w = int(round(w_pt * target_dpi / 72.0))
+                req_h = int(round(h_pt * target_dpi / 72.0))
+                prev = xref_max_req_px.get(xref)
+                if prev is None:
+                    xref_max_req_px[xref] = (req_w, req_h)
+                else:
+                    xref_max_req_px[xref] = (max(prev[0], req_w), max(prev[1], req_h))
+
+        # E) Raster görselleri güvenli ve kaliteli biçimde yeniden sıkıştır
+        for xref in range(1, doc.xref_length()):
+            if xref in smask_xrefs:
+                continue
+            try:
+                if doc.xref_get_key(xref, "Subtype")[1] != "/Image":
+                    continue
+                if doc.xref_get_key(xref, "ImageMask")[1] == "true":
+                    continue
+                if doc.xref_get_key(xref, "Mask")[0] != "null":
+                    continue
+                has_smask = doc.xref_get_key(xref, "SMask")[0] != "null"
+                flt = doc.xref_get_key(xref, "Filter")[1] or ""
+                cs = doc.xref_get_key(xref, "ColorSpace")[1] or ""
+                if "Indexed" in cs:
+                    continue
+
+                raw_stream = doc.xref_stream_raw(xref)
+                if not raw_stream or len(raw_stream) < 8000:
+                    continue
+
+                # FlateDecode + SMask görselleri (3x HiDPI şeffaf düzenleme/filigran katmanları
+                # ve logolar) JPEG'e çevrilirse şeffaflık ve keskinlik bozulur; bu yüzden korunur.
+                if has_smask:
+                    if ("DCTDecode" not in flt) or len(raw_stream) < 80_000:
+                        continue
+                elif ("FlateDecode" in flt) and len(raw_stream) < 120_000:
+                    # Vurgulama (Multiply) beyaz-tabanlı kayıpsız PNG katmanlarını JPEG gürültüsünden koru
+                    continue
+
+                base_img = doc.extract_image(xref)
+                if not base_img or not base_img.get("image"):
+                    continue
+                orig_w = base_img["width"]
+                orig_h = base_img["height"]
+                if orig_w < 64 or orig_h < 64:
+                    continue
+
+                im = Image.open(io.BytesIO(base_img["image"]))
+                if im.mode in ("RGBA", "LA", "P"):
+                    continue
+                if im.mode not in ("RGB", "L"):
+                    im = im.convert("RGB")
+
+                if not has_smask:
+                    req = xref_max_req_px.get(xref)
+                    if req:
+                        max_w, max_h = max(req[0], 400), max(req[1], 400)
+                    else:
+                        max_w, max_h = 1600, 1600
+                    max_w = min(max_w, 1800)
+                    max_h = min(max_h, 1800)
+                    scale = min(1.0, max_w / orig_w, max_h / orig_h)
+                    if scale < 0.90:
+                        im = im.resize(
+                            (max(1, int(round(orig_w * scale))), max(1, int(round(orig_h * scale)))),
+                            Image.Resampling.LANCZOS,
+                        )
+
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=78, optimize=True, progressive=False)
+                new_bytes = buf.getvalue()
+                if len(new_bytes) < len(raw_stream) * 0.88:
+                    doc.update_stream(xref, new_bytes, compress=False)
+                    doc.xref_set_key(xref, "Filter", "/DCTDecode")
+                    doc.xref_set_key(xref, "Width", str(im.width))
+                    doc.xref_set_key(xref, "Height", str(im.height))
+                    doc.xref_set_key(xref, "BitsPerComponent", "8")
+                    doc.xref_set_key(xref, "ColorSpace", "/DeviceGray" if im.mode == "L" else "/DeviceRGB")
+                    doc.xref_set_key(xref, "DecodeParms", "null")
+            except Exception:
+                pass
+
+        # F) Seçilebilir metni olmayan aşırı şişkin vektör-çizimli sayfaları (ör. e-Devlet formları)
+        # yalnızca belirgin tasarruf sağlandığında net 165 DPI JPEG sayfaya dönüştür
+        has_bloated_nontext = False
+        page_content_sizes: list[tuple[int, bool]] = []
+        for p in doc:
+            cxrefs = p.get_contents()
+            csz = sum(len(doc.xref_stream_raw(cx) or b"") for cx in cxrefs)
+            has_txt = bool(p.get_text("text").strip())
+            page_content_sizes.append((csz, has_txt))
+            if (not has_txt) and csz > 220_000:
+                has_bloated_nontext = True
+
+        if has_bloated_nontext:
+            out_doc = pymupdf.open()
+            try:
+                for idx, p in enumerate(doc):
+                    csz, has_txt = page_content_sizes[idx]
+                    if (not has_txt) and csz > 220_000:
+                        pix = p.get_pixmap(dpi=165, alpha=False)
+                        im = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                        buf = io.BytesIO()
+                        im.save(buf, format="JPEG", quality=82, optimize=True)
+                        jpg = buf.getvalue()
+                        if len(jpg) < csz * 0.75:
+                            np = out_doc.new_page(width=p.rect.width, height=p.rect.height)
+                            np.insert_image(np.rect, stream=jpg)
+                        else:
+                            out_doc.insert_pdf(doc, from_page=idx, to_page=idx)
+                    else:
+                        out_doc.insert_pdf(doc, from_page=idx, to_page=idx)
+                out_bytes = out_doc.tobytes(
+                    garbage=4,
+                    deflate=True,
+                    deflate_images=True,
+                    deflate_fonts=True,
+                    use_objstms=1,
+                )
+            finally:
+                out_doc.close()
+        else:
+            # G) Yapısal sıkıştırma: yineleyen akışları tekilleştir (garbage=4) + Deflate + Object Streams
+            out_bytes = doc.tobytes(
+                garbage=4,
+                deflate=True,
+                deflate_images=True,
+                deflate_fonts=True,
+                use_objstms=1,
+            )
+
+        return out_bytes if len(out_bytes) < len(pdf_bytes) else pdf_bytes
+    finally:
+        doc.close()
+
+
+# REST uç noktaları
 @app.get("/api/health")
 def health_check():
     lo_ready = find_libreoffice() is not None
@@ -561,6 +748,37 @@ async def convert_office_to_pdf(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=f"Dönüştürme sırasında hata oluştu: {exc}")
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+@app.post("/api/compress")
+async def compress_pdf_endpoint(file: UploadFile = File(...)):
+    """
+    Gönderilen PDF baytlarını görsel kaliteyi ve düzenleme katmanlarını koruyarak sıkıştırır.
+    """
+    if not is_python_engine_ready():
+        raise HTTPException(
+            status_code=503,
+            detail="Python sıkıştırma motoru (pymupdf) kurulu değil.",
+        )
+
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Gönderilen PDF boş görünüyor.")
+    if len(contents) > MAX_COMPRESS_SIZE:
+        raise HTTPException(status_code=413, detail="PDF boyutu 100 MB sınırını aşıyor.")
+
+    try:
+        compressed = _smart_compress_pdf(contents)
+        return Response(
+            content=compressed,
+            media_type="application/pdf",
+            headers={
+                "X-Original-Size": str(len(contents)),
+                "X-Compressed-Size": str(len(compressed)),
+            },
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PDF sıkıştırma sırasında hata oluştu: {exc}")
 
 
 # --- Frontend Statik Dosyalarını Sunma ---

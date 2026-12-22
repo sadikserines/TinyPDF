@@ -1,6 +1,9 @@
+# Yerel web sunucusu ve dosya yükleme desteği
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
+
+# PDF işleme, sıkıştırma ve gömülü Office -> PDF dönüşümü
 pymupdf>=1.24.0
 python-docx==1.2.0
 openpyxl==3.1.5

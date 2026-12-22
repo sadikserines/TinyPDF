@@ -1,8 +1,8 @@
 /**
- * TinyPDF LITE — Çok Platformlu Yerel API İstemcisi (apiClient.js)
- * ----------------------------------------------------------------
- * Hem aynı port üzerinden (start.py / Baslat_Windows.bat / Baslat_Mac.command / baslat_linux.sh)
- * hem de doğrudan index.html açıldığında 8000 portundan yerel dönüştürücüye bağlanır.
+ * TinyPDF LITE — Yerel API İstemcisi (apiClient.js)
+ * -------------------------------------------------
+ * Uygulama başlatıcıyla (start.py / Start_Windows.bat / Start_Mac.command / Start_linux.sh)
+ * açıldığında aynı adresi kullanır; index.html doğrudan dosya olarak açılırsa 127.0.0.1:8000'e gider.
  */
 
 const ApiClient = (() => {
@@ -10,8 +10,10 @@ const ApiClient = (() => {
     window.location.protocol.startsWith("http") &&
     (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
 
+  // Aynı yerel porttan sunuluyorsak göreli yol ("") CORS derdi çıkarmaz.
   const BASE_URL = isLocalHttp ? "" : "http://127.0.0.1:8000";
 
+  // Yerel Python servisinin ayakta olup olmadığını kısa zaman aşımıyla kontrol eder.
   async function checkHealth() {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2500);
@@ -41,6 +43,7 @@ const ApiClient = (() => {
     }
   }
 
+  // Office belgelerini yerel /api/convert uç noktasına gönderip PDF baytlarını alır.
   async function convertOfficeToPdf(file) {
     const formData = new FormData();
     formData.append("file", file);
@@ -68,9 +71,41 @@ const ApiClient = (() => {
     return new Uint8Array(arrayBuffer);
   }
 
+  // Derlenmiş PDF baytlarını yerel PyMuPDF + Pillow sıkıştırma servisine gönderir.
+  async function compressPdf(pdfBytes, filename = "document.pdf") {
+    const formData = new FormData();
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    formData.append("file", blob, filename);
+
+    let response;
+    try {
+      response = await fetch(`${BASE_URL}/api/compress`, {
+        method: "POST",
+        body: formData,
+      });
+    } catch (_) {
+      throw new Error("Yerel sıkıştırma sunucusuna bağlanılamadı.");
+    }
+
+    if (!response.ok) {
+      let detail = "PDF sıkıştırılamadı.";
+      try {
+        const errJson = await response.json();
+        if (errJson.detail) detail = errJson.detail;
+      } catch (_) {}
+      throw new Error(detail);
+    }
+
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const originalSize = Number(response.headers.get("X-Original-Size")) || pdfBytes.length;
+    const compressedSize = Number(response.headers.get("X-Compressed-Size")) || bytes.length;
+    return { bytes, originalSize, compressedSize };
+  }
+
   return {
     BASE_URL,
     checkHealth,
     convertOfficeToPdf,
+    compressPdf,
   };
 })();

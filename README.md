@@ -24,18 +24,20 @@ Temel PDF ve görsel işlemleri tamamen tarayıcı içinde (**Client-Side**) ça
 - **Sürükle & Bırak Sıralama:** `SortableJS` destekli akıcı sayfa sıralama (hem sol küçük resim panelinde hem ızgara modunda).
 - **Fiziksel Ölçekte Döndürme:** 90° döndürülen sayfalar küçülmeden gerçek en-boy oranını koruyarak yer değiştirir.
 - **Sayfa Arası `+` Ekleme Menüsü:** İki sayfanın tam arasına başka bir belge veya önceki sayfanın boyutunu miras alan boş sayfa ekleme.
-- **Toplu İşlemler & Geçmiş:** Çoğaltma, silme, ters sıralama, tüm sayfaları döndürme, seçili sayfaları ayrı PDF olarak dışa aktarma, çok adımlı **Geri Al (`Ctrl+Z`)** ve **İleri Al (`Ctrl+Y`)**.
+- **Toplu İşlemler & Geçmiş:** Çoğaltma, silme, ızgara modunda tüm sayfaları tek tıkla sola/sağa 90° döndürme, ekranın altındaki seçim çubuğundan toplu döndürme/silme/ayrı PDF olarak dışa aktarma, çok adımlı **Geri Al (`Ctrl+Z`)** ve **İleri Al (`Ctrl+Y`)**.
+- **Akıllı İndirme Menüsü (`İndir | ⌄`):** Standart indirme, görüntü kalitesini ve düzenlemeleri koruyan **Sıkıştır ve İndir** (`PyMuPDF` + `Pillow`) ve doğrudan **Yazdır** seçenekleri.
 - **Farklı Sayfa Boyutu Uyumu:** A4, US Letter, yüksek DPI taranmış belgeler ve 16:9 sunum slaytları aynı belgede oranları bozulmadan tutarlı ölçekle görüntülenir.
 
 ### ✏️ PDF Düzenleme Araçları
 - **Metin (`Text`):** Satır içi düzenlenebilir metin kutusu; font, boyut, renk, arka plan dolgusu, kalınlık, hizalama, opaklık ve döndürme seçenekleri.
 - **Çiz (`Draw`):** Kalem, fosforlu kalem ve silgi. Çizimler bittikten sonra bağımsız vektör nesne olarak seçilebilir, taşınabilir, boyutlandırılabilir ve düzenlenebilir.
+- **Metin İşaretle (`Highlight`):** Seçili metin üzerinde **Vurgula**, **Altını Çiz**, **Üstünü Çiz** ve **Dalgalı Çizgi** (tarayıcı içinde `PDF.js` TextLayer üzerinden; taranmış sayfalarda sürükleyerek).
 - **Şekil (`Shape`):** Dikdörtgen, daire, konuşma balonu, onay (`✓`), çarpı (`✕`), çizgi ve ok. Kapalı şekillerin içine çift tıklayarak metin yazılabilir.
 - **Karala (`Redact`):** Hassas alanları kalıcı siyah kutuyla kapatır; düzenleme sırasında fareyle üzerine gelindiğinde alttaki alanı önizler, PDF çıktısında tam opak basar.
 - **Resim (`Image`):** Belgeye görsel/imza ekleme, boyutlandırma, döndürme, opaklık ayarlama ve görsel değiştirme.
 - **Filigran (`Watermark`):** Metin veya logo filigranı; merkez, köşe veya çapraz döşeme (mozaik), açı, opaklık ve sayfa kapsamı (tüm sayfalar / sadece aktif sayfa).
 
-### 🔄 Geniş Format Desteği & %100 Yerel Gizlilik
+### 🔄 Geniş Format Desteği ve Yerel Gizlilik
 - **Desteklenen Formatlar:** `.pdf`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.csv`, `.ppt`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`.
 - **Harici Office Kurulumu Gerektirmez:** Sistemde LibreOffice veya Windows MS Office varsa otomatik kullanır; yoksa gömülü saf Python motoru (`PyMuPDF` + `Pillow` + `python-docx` + `openpyxl` + özel DrawingML `.pptx` dönüştürücü) devreye girer.
 - **Tarayıcı İçi Yedek Dönüştürücü:** Yerel sunucu kapalıyken `index.html` doğrudan açılsa bile `.docx`, `.xlsx`, `.csv` ve `.pptx` dosyaları tarayıcıda işlenebilir.
@@ -60,9 +62,9 @@ Temel PDF ve görsel işlemleri tamamen tarayıcı içinde (**Client-Side**) ça
 
 | İşletim Sistemi | Çalıştırma Yöntemi |
 | --- | --- |
-| **Windows** | `Baslat_Windows.bat` dosyasına çift tıklayın |
-| **macOS** | `Baslat_Mac.command` dosyasına çift tıklayın *(ilk seferde `chmod +x Baslat_Mac.command` gerekebilir)* |
-| **Linux** | Terminalde `chmod +x baslat_linux.sh && ./baslat_linux.sh` çalıştırın |
+| **Windows** | `Start_Windows.bat` dosyasına çift tıklayın |
+| **macOS** | `Start_Mac.command` dosyasına çift tıklayın *(ilk seferde `chmod +x Start_Mac.command` gerekebilir)* |
+| **Linux** | Terminalde `chmod +x Start_linux.sh && ./Start_linux.sh` çalıştırın |
 
 ### Terminalden Manuel Başlatma
 
@@ -99,9 +101,9 @@ python start.py
 TinyPDF/
 ├── index.html                 # Ana arayüz şablonu (Belge & Izgara görünümü, araç çubukları)
 ├── start.py                   # Çok platformlu otomatik kurulum ve başlatıcı
-├── Baslat_Windows.bat         # Windows tek tık başlatıcı
-├── Baslat_Mac.command         # macOS tek tık başlatıcı
-├── baslat_linux.sh            # Linux başlatıcı script
+├── Start_Windows.bat          # Windows tek tık başlatıcı
+├── Start_Mac.command          # macOS tek tık başlatıcı
+├── Start_linux.sh             # Linux başlatıcı script
 ├── css/
 │   └── style.css              # Aydınlık/karanlık tema ve tüm arayüz stilleri
 ├── js/
@@ -139,7 +141,7 @@ Bu projeyi geliştirirken özellikle karşılaşılan ve çözülen birkaç tekn
 - **Çıktı PDF Boyutu Optimizasyonu:** Çok sayfalı belgeleri `pdf-lib` ile birleştirirken sayfaları tek tek kopyalamak yerine aynı kaynak belgeden gelen sayfaları toplu (`batch`) `copyPages()` ile kopyalayarak ortak font ve görsel kaynaklarının tekrar edilmesini önledim (örnek 4 belgeli birleştirmede çıktı boyutu ~%50 küçüldü).
 - **Karışık Boyutlu PDF Desteği:** Yüksek DPI taranmış belgeler, US Letter, A4 ve 16:9 sunumlar bir arada açıldığında belge görünümünün bozulmaması için uzun kenar referanslı ölçekleme ve referans boyutu miras alan boş sayfa mantığı eklendi.
 - **Saf Python PPTX Çizim Motoru:** Harici LibreOffice kurulu olmayan sistemlerde de `.pptx` sunumlarının arka plan, görsel kırpma maskesi, gradyan ve gömülü yazı tipleriyle doğru çıkması için `backend/pptx_renderer.py` modülü yazıldı.
-- **Yapay Zekâ Destekli Düzenleme:** Projenin temel mimarisi ve taslağı üzerinden ilerlenirken hata ayıklama, arayüz sadeleştirme, çoklu dil desteği ve kod temizliği aşamalarında yapay zekâ araçlarından destek alındı.
+- **v1.1 İyileştirmeleri:** Üst üste vurgulamalarda siyah metni korumak için CSS ve PDF çıktısında gerçek `Multiply` harmanlama katmanına geçildi; tekrar çizilen alt/üst/dalgalı çizgiler tekilleştirildi; `İndir | ⌄` menüsüne akıllı PDF sıkıştırma (`/api/compress` + tarayıcı yedeği) ve yazdırma eklendi; tüm düzenleme ve filigran katmanları Izgara ve Sol Panel küçük resimlerinde canlı gösterilmeye başlandı.
 
 ---
 
